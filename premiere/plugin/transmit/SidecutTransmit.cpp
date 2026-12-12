@@ -73,20 +73,8 @@ struct Shared {
   std::atomic<bool> pushing{false};
 };
 
-// Pull one block of Premiere's audio into planar buffers, and send it on unless pushed audio covers it.
-void PullAudio(const Suites& s, const Shared& sh, PrPlayID playID, unsigned frames,
-               std::vector<float>* planar, std::vector<float>& interleaved) {
-  if (!s.audio || !playID || frames == 0) return;
-  frames = std::min(frames, kMaxChunk);
-  float* bufs[kChannels];
-  for (unsigned c = 0; c < kChannels; ++c) bufs[c] = planar[c].data();
-  if (s.audio->GetNextAudioBuffer(playID, nullptr, bufs, frames) != 0) return;
-  if (!sh.audioActive || sh.pushing || !sidecut::HasClient()) return;
-  float* out = interleaved.data();
-  for (unsigned i = 0; i < frames; ++i)
-    for (unsigned c = 0; c < kChannels; ++c) *out++ = bufs[c][i];
-  sidecut::PushAudio(interleaved.data(), frames, (uint16_t)kChannels, (uint32_t)kSampleRate);
-}
+// Never call PlayModuleAudioSuite::GetNextAudioBuffer from this plug-in: it is only valid for the
+// primary audio device, and from a secondary device it blocks forever (Premiere froze while scrubbing).
 
 // One playback clock run. Owned jointly by the instance (until Stop) and its thread.
 struct Clock {
@@ -122,7 +110,7 @@ struct Clock {
 
       samplesOwed += elapsed * kSampleRate;
       unsigned n = (unsigned)std::min<double>(samplesOwed, kMaxChunk);
-      if (n > 0 && running) { PullAudio(suites, *shared, playID, n, planar, interleaved); samplesOwed -= n; }
+      if (n > 0) samplesOwed -= n;  // audio is never pulled (see PushVideo)
       if (samplesOwed > kMaxChunk) samplesOwed = 0;  // fell far behind (debugger, hitch): resync
 
       // Copy under the lock, call without it: the host may call StopPlaybackClock from inside the
@@ -215,13 +203,10 @@ class Instance {
   tmResult PushVideo(const tmInstance* inst, const tmPushVideo* push) {
     if (push->inFrameCount > 0 && mVideoActive && sidecut::HasClient()) SendFrame(push->inFrames[0].inFrame);
 
-    // While scrubbing, or during preroll before the clock starts, the host expects audio to be
-    // pulled here, one frame's worth per frame.
-    bool clockRunning = mClock && mClock->running;
-    if (push->inPlayMode == playmode_Scrubbing || (push->inPlayMode == playmode_Playing && !clockRunning)) {
-      unsigned n = (unsigned)std::min<double>(kMaxChunk, (double)kSampleRate * mFrameRate / mTicksPerSecond);
-      PullAudio(mSuites, *mShared, inst->inPlayID, n, mPlanar, mInterleaved);
-    }
+    // No audio is pulled here. GetNextAudioBuffer only works for the primary audio device; called
+    // from a secondary device it waits forever and froze Premiere (scrubbing). Sound comes in
+    // through PushAudio ("Audio Stream") instead.
+    (void)inst;
     return tmResult_Success;
   }
 
@@ -316,9 +301,11 @@ tmResult Guard(const char* where, F&& f) {
 tmResult Startup(tmStdParms* std, tmPluginInfo* info) {
   return Guard("Startup failed", [&] {
     info->outInterfaceVersion = tmInterfaceVersion;
-    info->outAudioAvailable = kPrTrue;
-    info->outAudioDefaultEnabled = kPrTrue;
-    info->outClockAvailable = kPrTrue;
+    // Not a primary audio device and no playback clock: Premiere's own audio device drives playback,
+    // and the timeline sound reaches us through push audio (the Audio Stream tick box).
+    info->outAudioAvailable = kPrFalse;
+    info->outAudioDefaultEnabled = kPrFalse;
+    info->outClockAvailable = kPrFalse;
     info->outVideoAvailable = kPrTrue;
     info->outVideoDefaultEnabled = kPrTrue;
     info->outHasSetup = kPrFalse;
