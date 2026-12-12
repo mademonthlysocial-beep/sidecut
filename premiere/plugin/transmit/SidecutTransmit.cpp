@@ -135,6 +135,36 @@ class Instance {
     return tmResult_Success;
   }
 
+  // "Audio Stream" column in Preferences > Playback: Premiere mirrors the primary device's sound
+  // (for example Adobe Desktop Audio) to us. The PC keeps playing it too.
+  tmResult StartPushAudio(const tmInstance* inst, csSDK_uint32* outSamplesPerFrame) {
+    mPushRate = inst->inAudioSampleRate > 0 ? inst->inAudioSampleRate : kSampleRate;
+    *outSamplesPerFrame = 1024;  // about 21 ms per buffer at 48 kHz
+    mPushInterleaved.assign(kMaxChunk * kChannels, 0.0f);
+    mPushing = true;
+    return tmResult_Success;
+  }
+
+  tmResult PushAudio(const tmPushAudio* a) {
+    // High-priority host thread: copy and return; sidecut_link sends on its own thread.
+    if (!a || !a->inBuffers || a->inNumChannels == 0 || a->inNumSamples == 0 || !sidecut::HasClient()) return tmResult_Success;
+    const float* l = a->inBuffers[0];
+    const float* r = a->inNumChannels > 1 ? a->inBuffers[1] : a->inBuffers[0];
+    for (csSDK_uint32 done = 0; done < a->inNumSamples;) {
+      unsigned n = std::min<unsigned>(a->inNumSamples - done, kMaxChunk);
+      float* out = mPushInterleaved.data();
+      for (unsigned i = 0; i < n; ++i) { *out++ = l[done + i]; *out++ = r[done + i]; }
+      sidecut::PushAudio(mPushInterleaved.data(), n, (uint16_t)kChannels, (uint32_t)mPushRate);
+      done += n;
+    }
+    return tmResult_Success;
+  }
+
+  tmResult StopPushAudio() {
+    mPushing = false;
+    return tmResult_Success;
+  }
+
  private:
   void SendFrame(PPixHand frame) {
     prRect r = {};
@@ -168,7 +198,7 @@ class Instance {
     float* bufs[kChannels];
     for (unsigned c = 0; c < kChannels; ++c) bufs[c] = mPlanar[c].data();
     if (mSuites.audio->GetNextAudioBuffer(playID, nullptr, bufs, frames) != 0) return;
-    if (!mAudioActive || !sidecut::HasClient()) return;
+    if (!mAudioActive || mPushing || !sidecut::HasClient()) return;  // pushed audio already covers it
     float* out = mInterleaved.data();
     for (unsigned i = 0; i < frames; ++i)
       for (unsigned c = 0; c < kChannels; ++c) *out++ = bufs[c][i];
@@ -215,7 +245,9 @@ class Instance {
   PrTime mTicksPerSecond = 0;
   PrTime mFrameRate = 0;
   std::atomic<PrPlayID> mPlayID{0};
-  std::atomic<bool> mAudioActive{false}, mVideoActive{false}, mClockRunning{false};
+  std::atomic<bool> mAudioActive{false}, mVideoActive{false}, mClockRunning{false}, mPushing{false};
+  float mPushRate = 48000.0f;
+  std::vector<float> mPushInterleaved;
   std::mutex mClockMx;
   tmClockCallback mClockCallback = nullptr;
   void* mClockContext = nullptr;
@@ -241,7 +273,7 @@ tmResult Startup(tmStdParms* std, tmPluginInfo* info) {
   info->outVideoDefaultEnabled = kPrTrue;
   info->outHasSetup = kPrFalse;
   info->outHideInUI = kPrFalse;
-  info->outPushAudioAvailable = kPrFalse;
+  info->outPushAudioAvailable = kPrTrue;  // shows the Audio Stream tick box in Preferences > Playback
   info->outHasStreaming = kPrFalse;
   size_t n = 0;
   for (; kDisplayName[n] && n < 255; ++n) info->outDisplayName[n] = (prUTF16Char)kDisplayName[n];
@@ -300,6 +332,9 @@ tmResult ActivateDeactivate(const tmStdParms*, const tmInstance* i, PrActivation
 tmResult StartPlaybackClock(const tmStdParms*, const tmInstance* i, const tmPlaybackClock* c) { return Inst(i)->StartPlaybackClock(i, c); }
 tmResult StopPlaybackClock(const tmStdParms*, const tmInstance* i) { return Inst(i)->StopPlaybackClock(); }
 tmResult PushVideo(const tmStdParms*, const tmInstance* i, const tmPushVideo* v) { return Inst(i)->PushVideo(i, v); }
+tmResult StartPushAudio(const tmStdParms*, const tmInstance* i, PrTime, float, PrTime, PrTime, prBool, prBool, csSDK_uint32* spf) { return Inst(i)->StartPushAudio(i, spf); }
+tmResult PushAudio(const tmStdParms*, const tmInstance* i, const tmPushAudio* a) { return Inst(i)->PushAudio(a); }
+tmResult StopPushAudio(const tmStdParms*, const tmInstance* i) { return Inst(i)->StopPushAudio(); }
 
 }  // namespace
 
@@ -317,7 +352,10 @@ extern "C" __declspec(dllexport) tmResult xTransmitEntry(csSDK_int32, prBool loa
     m->StartPlaybackClock = StartPlaybackClock;
     m->StopPlaybackClock = StopPlaybackClock;
     m->PushVideo = PushVideo;
-    // Push audio and streaming callbacks are left null: not supported.
+    m->StartPushAudio = StartPushAudio;
+    m->PushAudio = PushAudio;
+    m->StopPushAudio = StopPushAudio;
+    // Streaming callbacks are left null: not used.
   }
   return tmResult_Success;
 }

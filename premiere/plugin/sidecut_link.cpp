@@ -42,6 +42,15 @@ std::vector<uint8_t> gFrame;     // tightly packed top-down BGRA
 int gFrameW = 0, gFrameH = 0;
 bool gFrameReady = false;
 
+// audio queue: PushAudio may be called on Premiere's high-priority audio thread, so it only copies;
+// a separate thread does the (possibly blocking) socket sends.
+std::thread gAudioThread;
+std::mutex gAudioMx;
+std::condition_variable gAudioCv;
+std::vector<float> gAudioQ;      // interleaved samples waiting to be sent
+uint32_t gAudioRate = 48000;
+uint16_t gAudioCh = 2;
+
 void SendPacket(uint8_t type, const void* a, uint32_t aLen, const void* b = nullptr, uint32_t bLen = 0) {
   uint8_t head[9];
   uint32_t len = aLen + bLen;
@@ -140,6 +149,24 @@ void EncodeLoop() {
   CoUninitialize();
 }
 
+void AudioLoop() {
+  std::vector<float> local;
+  while (gRunning) {
+    uint32_t rate; uint16_t ch;
+    {
+      std::unique_lock<std::mutex> lk(gAudioMx);
+      gAudioCv.wait(lk, [] { return !gAudioQ.empty() || !gRunning; });
+      if (!gRunning) break;
+      local.swap(gAudioQ); gAudioQ.clear(); rate = gAudioRate; ch = gAudioCh;
+    }
+    uint32_t frames = (uint32_t)(local.size() / ch);
+    if (!frames) continue;
+    uint8_t hdr[10];
+    memcpy(hdr, &rate, 4); memcpy(hdr + 4, &ch, 2); memcpy(hdr + 6, &frames, 4);
+    SendPacket(2, hdr, 10, local.data(), frames * ch * 4);
+  }
+}
+
 } // namespace
 
 void Start() {
@@ -156,6 +183,7 @@ void Start() {
     gRunning = true;
     gAcceptThread = std::thread(AcceptLoop);
     gEncodeThread = std::thread(EncodeLoop);
+    gAudioThread = std::thread(AudioLoop);
   }
 }
 
@@ -164,8 +192,11 @@ void Stop() {
   if (!gRunning.exchange(false)) return;
   closesocket(gListen); gListen = INVALID_SOCKET;
   gFrameCv.notify_all();
+  { std::lock_guard<std::mutex> al(gAudioMx); }
+  gAudioCv.notify_all();
   if (gAcceptThread.joinable()) gAcceptThread.join();
   if (gEncodeThread.joinable()) gEncodeThread.join();
+  if (gAudioThread.joinable()) gAudioThread.join();
   std::lock_guard<std::mutex> lk(gClientsMx);
   for (SOCKET s : gClients) closesocket(s);
   gClients.clear();
@@ -187,10 +218,14 @@ void PushFrameBGRA(const uint8_t* topRow, int w, int h, int rowBytes) {
 }
 
 void PushAudio(const float* s, uint32_t frames, uint16_t ch, uint32_t rate) {
-  if (!gRunning || !s || !frames || !HasClient()) return;
-  uint8_t hdr[10];
-  memcpy(hdr, &rate, 4); memcpy(hdr + 4, &ch, 2); memcpy(hdr + 6, &frames, 4);
-  SendPacket(2, hdr, 10, s, frames * ch * 4);
+  if (!gRunning || !s || !frames || !ch || !HasClient()) return;
+  {
+    std::lock_guard<std::mutex> lk(gAudioMx);
+    if (ch != gAudioCh || rate != gAudioRate) { gAudioQ.clear(); gAudioCh = ch; gAudioRate = rate; }
+    if (gAudioQ.size() > (size_t)rate * ch) gAudioQ.clear();  // over 1 s backed up: drop rather than drift
+    gAudioQ.insert(gAudioQ.end(), s, s + (size_t)frames * ch);
+  }
+  gAudioCv.notify_one();
 }
 
 void PushInfo(const std::string& json) {
