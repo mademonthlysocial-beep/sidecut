@@ -62,7 +62,7 @@ function startLive(c) {
   localStorage.setItem('sc.lastCode', c);
   history.replaceState(null, '', location.pathname + location.search + '#' + c);
   show('#stage'); enterStage();
-  $('#transport').hidden = true;
+  $('#transport').hidden = true; $('#liveTransport').hidden = true; stage.classList.remove('has-lt');
   v.removeAttribute('src'); v.srcObject = null; v.muted = true;
   setWaiting('Looking for your PC…', 'Make sure Sidecut Desk is open on your PC and showing code ' + c + '.');
   status('', 'Connecting');
@@ -123,13 +123,27 @@ function onCall(c) {
 }
 function onData(d) {
   if (!d || typeof d !== 'object') return;
+  if (d.type === 'hello') { $('#liveTransport').hidden = !d.transport; stage.classList.toggle('has-lt', !!d.transport); setLivePlay(false); }
   if (d.type === 'hello') { if ('label' in d) label = d.label || ''; if (!d.live) { v.srcObject = null; setWaiting('Connected to your PC', 'Now share a window in Sidecut Desk.'); status('live', 'Connected'); } }
   if (d.type === 'label') label = d.label || '';
-  if (d.type === 'tc') { hostTc = d.tc || ''; if (d.seq && !label) label = d.seq; }
+  if (d.type === 'tc') { hostTc = d.tc || ''; if (d.seq && !label) label = d.seq; if ('playing' in d) setLivePlay(d.playing); }
   if (d.type === 'still' && stillWaiter) { stillWaiter(new Blob([d.data], { type: 'image/jpeg' }), d.w, d.h); stillWaiter = null; }
 }
 function setWaiting(t, s) { $('#waiting').hidden = false; $('#waitTitle').textContent = t; $('#waitText').textContent = s; }
 function status(cls, text) { $('#stDot').className = 'dot ' + cls; $('#stText').textContent = text; }
+
+/* ---------- play / stop Premiere from the phone (panel only) ---------- */
+const PLAY_SVG = '<svg class="i" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>';
+const PAUSE_SVG = '<svg class="i" viewBox="0 0 24 24"><path d="M7 4h3v16H7zM14 4h3v16h-3z" fill="currentColor"/></svg>';
+$('#ltBack').innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M6 5v14M19 5l-10 7 10 7z" fill="currentColor" stroke="currentColor"/></svg>';
+$('#ltFwd').innerHTML = '<svg class="i" viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7z" fill="currentColor" stroke="currentColor"/></svg>';
+let livePlaying = false;
+function setLivePlay(p) { livePlaying = !!p; $('#ltPlay').innerHTML = livePlaying ? PAUSE_SVG : PLAY_SVG; }
+setLivePlay(false);
+const sendTransport = action => e => { e.stopPropagation(); if (conn?.open) conn.send({ type: 'transport', action }); };
+$('#ltPlay').onclick = sendTransport('toggle');
+$('#ltBack').onclick = sendTransport('back');
+$('#ltFwd').onclick = sendTransport('fwd');
 
 /* ---------- file ---------- */
 function startFile(f) {
@@ -140,7 +154,7 @@ function startFile(f) {
   v.srcObject = null; v.src = fileURL; v.loop = true;
   audio.attachFile();
   v.play().catch(() => { v.play().catch(() => {}); });
-  $('#waiting').hidden = true; $('#transport').hidden = false;
+  $('#waiting').hidden = true; $('#transport').hidden = false; $('#liveTransport').hidden = true; stage.classList.remove('has-lt');
   status('', f.name.length > 22 ? f.name.slice(0, 20) + '…' : f.name);
 }
 $('#playBtn').onclick = e => { e.stopPropagation(); audio.ctx?.resume?.(); v.paused ? v.play() : v.pause(); };

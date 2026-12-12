@@ -223,7 +223,7 @@ function drawQR() {
 function sendHello(conn) {
   const t = outStream?.getVideoTracks()[0];
   const s = t?.getSettings?.() || {};
-  conn.send({ type: 'hello', live: !!outStream, audio: !!outStream?.getAudioTracks().length, crop: cropPx(), label: currentLabel() });
+  conn.send({ type: 'hello', live: !!outStream, audio: !!outStream?.getAudioTracks().length, crop: cropPx(), label: currentLabel(), transport: inPanel });
   if (hostInfo.tc) conn.send({ type: 'tc', tc: hostInfo.tc, seq: hostInfo.seq });
 }
 function callViewer(id) {
@@ -264,6 +264,7 @@ function onData(conn, d) {
     if (n) conn.send({ type: 'still', w: n.w, h: n.h, data: n.data }); else grabQueue.push(conn);
   }
   if (d.type === 'note') { notes.unshift(d); renderNotes(); }
+  if (d.type === 'transport' && ['toggle', 'play', 'stop', 'back', 'fwd'].includes(d.action)) transport(d.action);
 }
 function renderNotes() {
   $('#notes').innerHTML = notes.map(n => `<div class="n">${n.img ? `<img src="${n.img}" alt="">` : '<div></div>'}<div><div class="t muted">${SC.esc(SC.timeLabel(n.ts))}</div><div>${SC.esc(n.text || '(no text)')}</div></div></div>`).join('');
@@ -279,7 +280,15 @@ $('#label').oninput = () => {
   sendAll({ type: 'label', label: currentLabel() });
 };
 // Inside Premiere: read the active sequence name and playhead timecode
-const hostInfo = { seq: '', tc: '' };
+const hostInfo = { seq: '', tc: '', moved: 0 };
+const isPlaying = () => Date.now() - hostInfo.moved < 400;
+let wasPlaying = false;
+if (inPanel) setInterval(() => { const p = isPlaying(); if (p !== wasPlaying) { wasPlaying = p; sendAll({ type: 'tc', tc: hostInfo.tc, seq: hostInfo.seq, playing: p }); } }, 150);
+function transport(action) {
+  if (!inPanel) return;
+  if (action === 'toggle') action = isPlaying() ? 'stop' : 'play';
+  window.__adobe_cep__.evalScript(`sidecutTransport("${action}")`, r => { if (r !== 'ok') console.warn('transport', r); });
+}
 if (inPanel) {
   $('#label').placeholder = 'Uses the sequence name';
   $('#seqInfo').hidden = false;
@@ -291,9 +300,9 @@ if (inPanel) {
       let d; try { d = JSON.parse(res); } catch { return; }
       const seqChanged = d.seq !== hostInfo.seq;
       if (d.tc === hostInfo.tc && !seqChanged) return;
-      hostInfo.seq = d.seq; hostInfo.tc = d.tc;
+      hostInfo.seq = d.seq; hostInfo.tc = d.tc; hostInfo.moved = Date.now();
       $('#seqInfo').textContent = d.seq ? `${d.seq} · ${d.tc}` : 'No sequence open';
-      sendAll({ type: 'tc', tc: d.tc, seq: d.seq });
+      sendAll({ type: 'tc', tc: d.tc, seq: d.seq, playing: true });
       if (seqChanged) sendAll({ type: 'label', label: currentLabel() });
     });
   }, 120);
@@ -318,7 +327,7 @@ async function grabScreen() {
 async function startNative() {
   try {
     outStream = await NativeSource.start({
-      onInfo: d => { if (d.tc !== undefined) { hostInfo.tc = d.tc; hostInfo.seq = d.seq || hostInfo.seq; sendAll({ type: 'tc', tc: d.tc, seq: hostInfo.seq }); $('#seqInfo').textContent = `${hostInfo.seq} · ${d.tc}`; } },
+      onInfo: d => { if (d.tc !== undefined) { if (d.tc !== hostInfo.tc) hostInfo.moved = Date.now(); hostInfo.tc = d.tc; hostInfo.seq = d.seq || hostInfo.seq; sendAll({ type: 'tc', tc: d.tc, seq: hostInfo.seq }); $('#seqInfo').textContent = `${hostInfo.seq} · ${d.tc}`; } },
       onState: st => { $('#srcInfo').textContent = st === 'connected' ? 'Source: Premiere playback (Sidecut plugin)' : 'Waiting for the Sidecut plugin…'; }
     });
   } catch (e) { console.warn('native', e); return false; }

@@ -1,5 +1,5 @@
 // Sidecut offline shell. Bump VERSION when files change.
-const VERSION = 'sidecut-v3';
+const VERSION = 'sidecut-v4';
 const FILES = ['./', 'index.html', 'view.html', 'view.js', 'desk.html', 'common.js', 'base.css', 'manifest.webmanifest',
   'vendor/peerjs.min.js', 'vendor/qrcode.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });

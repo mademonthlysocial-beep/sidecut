@@ -91,6 +91,11 @@
     #meters { bottom: 12px; right: calc(env(safe-area-inset-right) + 92px); }
     #zoomTag { bottom: 16px; }
   }
+  #liveTransport { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 86px); display: flex; justify-content: center; align-items: center; gap: 18px; pointer-events: none; }
+  #liveTransport button { pointer-events: auto; }
+  #liveTransport .big { width: 56px; height: 56px; }
+  #stage.has-lt #scope, #stage.has-lt #meters { bottom: calc(env(safe-area-inset-bottom) + 156px); }
+  @media (orientation: landscape) and (max-height: 520px) { #liveTransport { bottom: 12px; right: 90px; } #stage.has-lt #scope, #stage.has-lt #meters { bottom: 12px; } }
   #toast { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%); background: var(--lime); color: var(--lime-ink);
     font-weight: 700; font-size: 13px; padding: 8px 14px; border-radius: 999px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
   #toast.show { opacity: 1; }
@@ -208,6 +213,11 @@
     <button class="round" id="playBtn" aria-label="Play"></button>
     <input type="range" id="scrub" min="0" max="1000" value="0">
     <span class="t" id="tc">0:00</span>
+  </div>
+  <div id="liveTransport" class="hud" hidden>
+    <button class="round" id="ltBack" aria-label="Back one frame"></button>
+    <button class="round big" id="ltPlay" aria-label="Play or stop"></button>
+    <button class="round" id="ltFwd" aria-label="Forward one frame"></button>
   </div>
   <div id="toolbar" class="hud">
     <div id="tools">
