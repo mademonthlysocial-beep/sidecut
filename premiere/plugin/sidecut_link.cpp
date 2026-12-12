@@ -27,7 +27,7 @@ const uint16_t kPort = 47900;
 const uint32_t kMagic = 0x31464353; // 'SCF1'
 
 std::atomic<bool> gRunning{false};
-std::once_flag gStartOnce;
+std::mutex gLifeMx;  // Start/Stop may run more than once (Premiere can reload the plug-in)
 SOCKET gListen = INVALID_SOCKET;
 std::thread gAcceptThread, gEncodeThread;
 std::mutex gClientsMx;
@@ -143,21 +143,24 @@ void EncodeLoop() {
 } // namespace
 
 void Start() {
-  std::call_once(gStartOnce, [] {
+  std::lock_guard<std::mutex> life(gLifeMx);
+  if (gRunning) return;
+  {
     WSADATA wsa; if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
     gListen = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (gListen == INVALID_SOCKET) return;
+    if (gListen == INVALID_SOCKET) { WSACleanup(); return; }
     sockaddr_in a = {}; a.sin_family = AF_INET; a.sin_port = htons(kPort);
     inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);  // localhost only: nothing leaves this PC from here
     BOOL excl = TRUE; setsockopt(gListen, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&excl, sizeof(excl));
-    if (bind(gListen, (sockaddr*)&a, sizeof(a)) != 0 || listen(gListen, 4) != 0) { closesocket(gListen); gListen = INVALID_SOCKET; return; }
+    if (bind(gListen, (sockaddr*)&a, sizeof(a)) != 0 || listen(gListen, 4) != 0) { closesocket(gListen); gListen = INVALID_SOCKET; WSACleanup(); return; }
     gRunning = true;
     gAcceptThread = std::thread(AcceptLoop);
     gEncodeThread = std::thread(EncodeLoop);
-  });
+  }
 }
 
 void Stop() {
+  std::lock_guard<std::mutex> life(gLifeMx);
   if (!gRunning.exchange(false)) return;
   closesocket(gListen); gListen = INVALID_SOCKET;
   gFrameCv.notify_all();
@@ -166,6 +169,7 @@ void Stop() {
   std::lock_guard<std::mutex> lk(gClientsMx);
   for (SOCKET s : gClients) closesocket(s);
   gClients.clear();
+  { std::lock_guard<std::mutex> fl(gFrameMx); gFrameReady = false; }
   WSACleanup();
 }
 

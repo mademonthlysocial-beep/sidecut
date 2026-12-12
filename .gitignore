@@ -1,0 +1,7 @@
+# Visual Studio build output for the Premiere plug-in
+premiere/plugin/transmit/build/
+*.vcxproj.user
+.vs/
+
+# Adobe's Premiere Pro SDK must never be committed (not redistributable)
+PremiereSDK/

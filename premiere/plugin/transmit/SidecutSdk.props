@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Where the Adobe Premiere Pro C++ SDK lives (not in this repo). Override with the
+     PREMIERE_SDK environment variable or /p:PremiereSdkDir=... on the msbuild command line. -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PremiereSdkDir Condition="'$(PremiereSdkDir)' == '' and '$(PREMIERE_SDK)' != ''">$(PREMIERE_SDK)</PremiereSdkDir>
+    <PremiereSdkDir Condition="'$(PremiereSdkDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\PremiereSDK\Premiere Pro 27.0 C++ SDK</PremiereSdkDir>
+  </PropertyGroup>
+</Project>

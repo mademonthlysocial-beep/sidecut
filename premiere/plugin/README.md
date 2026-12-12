@@ -6,7 +6,17 @@ playback frame and the timeline sound. The plugin sends them to the Sidecut pane
 (`sidecut_link.cpp`), and the panel streams them to the phone with the existing WebRTC code (`native.js`).
 Timecode and sequence name still come from the panel's ExtendScript (`host.jsx`).
 
-## Build (Windows)
+## Build (Windows), ready-made project
+
+`transmit/` holds the finished plug-in (`SidecutTransmit.cpp`, our own code) and `Sidecut.vcxproj`.
+Extract Adobe's SDK next to this repo as `..\PremiereSDK\Premiere Pro 27.0 C++ SDK` (or set the
+`PREMIERE_SDK` environment variable to the SDK folder), then from a Developer PowerShell:
+
+    msbuild premiere\plugin\transmit\Sidecut.vcxproj /p:Configuration=Release /p:Platform=x64
+
+The result is `premiere\plugin\transmit\build\x64\Release\Sidecut.prm`.
+
+## Build (Windows), from the SDK sample (original plan)
 
 Needs Visual Studio 2022 (or Build Tools) with "Desktop development with C++", and Adobe's Premiere Pro
 C++ SDK (download from the Adobe developer console; its headers can't be redistributed, so they are not in
