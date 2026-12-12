@@ -124,6 +124,7 @@
         </div>
       </div>
       <div id="seqInfo" hidden></div>
+      <div id="srcInfo" class="hint muted"></div>
       <div id="viewers"><div class="muted hint">No phones connected yet.</div></div>
     </div>
 
@@ -160,6 +161,7 @@
 <script src="vendor/peerjs.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="common.js"></script>
+<script src="native.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const inPanel = !!window.__adobe_cep__;   // running inside Premiere Pro as a CEP panel
@@ -180,6 +182,7 @@ let peer = null;
 let cap = null;            // MediaStream from getDisplayMedia
 let outStream = null;      // what phones receive
 let generator = null;
+let nativeOn = false;       // frames come from the Sidecut playback plugin instead of screen capture
 let cropN = JSON.parse(localStorage.getItem('sc.crop') || 'null') || { x: 0, y: 0, w: 1, h: 1 }; // normalised 0..1
 let grabQueue = [];        // data connections waiting for a full-res still
 const viewers = new Map(); // peerId -> { conn, call }
@@ -256,7 +259,10 @@ function renderViewers() {
 }
 function onData(conn, d) {
   if (!d || typeof d !== 'object') return;
-  if (d.type === 'grab') grabQueue.push(conn);
+  if (d.type === 'grab') {
+    const n = nativeOn && NativeSource.still();
+    if (n) conn.send({ type: 'still', w: n.w, h: n.h, data: n.data }); else grabQueue.push(conn);
+  }
   if (d.type === 'note') { notes.unshift(d); renderNotes(); }
 }
 function renderNotes() {
@@ -309,9 +315,27 @@ async function grabScreen() {
   for (const t of tries) { try { return await t(); } catch (e) { last = e; console.warn('capture', e); } }
   throw last;
 }
+async function startNative() {
+  try {
+    outStream = await NativeSource.start({
+      onInfo: d => { if (d.tc !== undefined) { hostInfo.tc = d.tc; hostInfo.seq = d.seq || hostInfo.seq; sendAll({ type: 'tc', tc: d.tc, seq: hostInfo.seq }); $('#seqInfo').textContent = `${hostInfo.seq} · ${d.tc}`; } },
+      onState: st => { $('#srcInfo').textContent = st === 'connected' ? 'Source: Premiere playback (Sidecut plugin)' : 'Waiting for the Sidecut plugin…'; }
+    });
+  } catch (e) { console.warn('native', e); return false; }
+  nativeOn = true;
+  setOn(true);
+  $('#empty').hidden = false; $('#capArea').hidden = true;
+  $('#empty h1').textContent = 'Streaming Premiere playback.';
+  $('#empty p').textContent = 'Frames and sound come straight from Premiere through the Sidecut plugin. Play your sequence to see it on your phone.';
+  $('#startBtn').hidden = true;
+  for (const id of viewers.keys()) { sendHello(viewers.get(id).conn); callViewer(id); }
+  renderViewers();
+  return true;
+}
 async function startCapture() {
   stopCapture(false);
   $('#capErr').hidden = true;
+  if (inPanel && NativeSource.available() && await NativeSource.probe()) { if (await startNative()) return; }
   try { cap = await grabScreen(); }
   catch (e) {
     if (inPanel) { $('#capErr').hidden = false; $('#capErr').textContent = 'Premiere wouldn\'t let the panel capture the screen (' + (e && (e.name || e.message)) + '). Use Sidecut Desk in Chrome or Edge for now.'; }
@@ -375,10 +399,11 @@ function setOn(on) {
   $('#onText').textContent = on ? 'On' : 'Off';
   if (inPanel) localStorage.setItem('sc.panelOn', on ? '1' : '');
 }
-$('#onSwitch').onclick = () => cap ? stopCapture(true) : startCapture();
+$('#onSwitch').onclick = () => (cap || nativeOn) ? stopCapture(true) : startCapture();
 function stopCapture(updateUI = true) {
   if (updateUI) setOn(false);
   if (cap) cap.getTracks().forEach(t => t.stop());
+  if (nativeOn) { NativeSource.stop(); nativeOn = false; $('#startBtn').hidden = false; }
   cap = null; outStream = null;
   generator?.stop?.(); generator = null;
   for (const v of viewers.values()) { v.call?.close(); v.call = null; if (v.conn.open) v.conn.send({ type: 'hello', live: false }); }

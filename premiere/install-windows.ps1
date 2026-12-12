@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'CSXS') $dest -Recurse
 Copy-Item (Join-Path $PSScriptRoot 'host.jsx') $dest
 Copy-Item (Join-Path $PSScriptRoot '.debug') $dest
-foreach ($f in 'desk.html','common.js','base.css') { Copy-Item (Join-Path $repo $f) $dest }
+foreach ($f in 'desk.html','common.js','native.js','base.css') { Copy-Item (Join-Path $repo $f) $dest }
 Copy-Item (Join-Path $repo 'vendor') $dest -Recurse
 Copy-Item (Join-Path $repo 'icons') $dest -Recurse
 # Let Premiere load an unsigned panel (per-user setting, CEP 9 to 12).

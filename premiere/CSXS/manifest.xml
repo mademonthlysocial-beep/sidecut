@@ -19,6 +19,8 @@
           <ScriptPath>./host.jsx</ScriptPath>
           <CEFCommandLine>
             <Parameter>--enable-media-stream</Parameter>
+            <Parameter>--enable-nodejs</Parameter>
+            <Parameter>--mixed-context</Parameter>
             <Parameter>--autoplay-policy=no-user-gesture-required</Parameter>
             <Parameter>--allow-file-access-from-files</Parameter>
             <Parameter>--allow-file-access</Parameter>
