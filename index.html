@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sidecut</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="base.css">
+<script>
+  if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) location.replace('view.html' + location.search + location.hash);
+</script>
+<style>
+  body { display: grid; place-items: center; min-height: 100vh; padding: 24px; }
+  .box { max-width: 560px; }
+  h1 { font-size: 40px; line-height: 1.05; letter-spacing: -.03em; margin: 28px 0 12px; }
+  .cta { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
+  a.btn { text-decoration: none; }
+  ol { color: var(--muted); padding-left: 20px; } ol b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="box">
+  <span class="wordmark" style="font-size:22px"><i></i>Sidecut</span>
+  <h1>Your edit, live on your phone.</h1>
+  <ol>
+    <li>On your PC, open <b>Sidecut Desk</b> in Chrome or Edge and share your Premiere window.</li>
+    <li>Drag a box around the Program Monitor.</li>
+    <li>Scan the QR code with your iPhone, or type the code into the Sidecut app.</li>
+  </ol>
+  <div class="cta">
+    <a class="btn primary" href="desk.html">Open Sidecut Desk</a>
+    <a class="btn" href="view.html">Open the phone viewer here</a>
+  </div>
+</div>
+</body>
+</html>

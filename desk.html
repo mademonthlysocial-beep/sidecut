@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sidecut Desk</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="base.css">
+<style>
+  body { min-height: 100%; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  header .wordmark { font-size: 20px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; padding: 20px 24px; align-items: start; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+  .card h2 { margin: 0 0 4px; font-size: 15px; }
+  .card + .card { margin-top: 16px; }
+  .stack > * + * { margin-top: 12px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  label.opt { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  label.opt select { width: 170px; }
+  #empty { aspect-ratio: 16/9; display: grid; place-items: center; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); padding: 24px; }
+  #empty p { max-width: 460px; margin: 8px auto 18px; }
+  #capWrap { position: relative; border-radius: 10px; overflow: hidden; background: #000; user-select: none; touch-action: none; width: fit-content; max-width: 100%; margin: 0 auto; }
+  #capWrap video { display: block; max-width: 100%; max-height: 66vh; width: auto; height: auto; pointer-events: none; }
+  #crop { position: absolute; border: 2px solid var(--lime); box-shadow: 0 0 0 9999px rgba(0,0,0,.55); cursor: move; }
+  #crop .h { position: absolute; width: 14px; height: 14px; background: var(--lime); border-radius: 3px; }
+  #crop .h[data-h="nw"] { left: -8px; top: -8px; cursor: nwse-resize; }
+  #crop .h[data-h="ne"] { right: -8px; top: -8px; cursor: nesw-resize; }
+  #crop .h[data-h="sw"] { left: -8px; bottom: -8px; cursor: nesw-resize; }
+  #crop .h[data-h="se"] { right: -8px; bottom: -8px; cursor: nwse-resize; }
+  #crop .tag { position: absolute; left: 0; top: -28px; background: var(--lime); color: var(--lime-ink); font: 600 12px/1 ui-monospace, monospace; padding: 6px 8px; border-radius: 6px; white-space: nowrap; }
+  #capWrap.drawing { cursor: crosshair; }
+  .hint { font-size: 13px; }
+  #code { font: 800 44px/1 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: .14em; color: var(--lime); }
+  #qr { background: #fff; border-radius: 12px; padding: 10px; width: 168px; height: 168px; }
+  #qr img, #qr svg { width: 100%; height: 100%; display: block; }
+  .viewer { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .notes .n { display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .notes img { width: 96px; border-radius: 6px; background: #000; }
+  .notes .t { font-size: 12px; }
+  .warn { background: rgba(255,90,79,.12); border: 1px solid rgba(255,90,79,.35); color: #ffc9c4; border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+  kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="wordmark"><i></i>Sidecut <span class="muted" style="font-weight:500">Desk</span></span>
+  <span class="row"><span class="dot" id="netDot"></span><span id="netText" class="muted">Connecting…</span></span>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <div id="unsupported" class="warn" hidden>This browser can't crop the stream. Use Chrome or Edge on your PC for cropping. Streaming the whole window still works.</div>
+      <div id="empty">
+        <div>
+          <h1 style="margin:0;font-size:26px">Stream your edit to your phone.</h1>
+          <p class="muted">Pick your Premiere Pro window (or the whole screen if you want sound), then drag a box around the Program Monitor. Your phone gets just that box, live.</p>
+          <button class="btn primary" id="startBtn">Choose window to share</button>
+        </div>
+      </div>
+      <div id="capArea" hidden class="stack">
+        <div class="row" style="justify-content:space-between">
+          <div class="row">
+            <label class="muted hint" for="aspect">Box shape</label>
+            <select id="aspect" class="field" style="width:auto;padding:7px 10px">
+              <option value="free">Free</option>
+              <option value="1.7778">16:9</option>
+              <option value="0.5625">9:16</option>
+              <option value="0.8">4:5</option>
+              <option value="1">1:1</option>
+              <option value="2.39">2.39:1</option>
+            </select>
+            <button class="btn" id="fullBtn">Whole window</button>
+          </div>
+          <div class="row">
+            <button class="btn" id="changeBtn">Change window</button>
+            <button class="btn danger" id="stopBtn">Stop</button>
+          </div>
+        </div>
+        <div id="capWrap">
+          <video id="capVideo" muted playsinline autoplay></video>
+          <div id="crop"><span class="tag" id="cropTag"></span>
+            <span class="h" data-h="nw"></span><span class="h" data-h="ne"></span><span class="h" data-h="sw"></span><span class="h" data-h="se"></span>
+          </div>
+        </div>
+        <div class="hint muted">Drag on the picture to draw a new box, drag inside the box to move it, or use the corners to resize. Tip: in Premiere, hover the Program Monitor and press <kbd>`</kbd> to maximise it for a sharper stream.</div>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card stack">
+      <h2>Connect your phone</h2>
+      <div class="row" style="align-items:flex-start;gap:16px">
+        <div id="qr"></div>
+        <div class="stack">
+          <div class="muted hint">Scan with the iPhone camera, or type this code in the Sidecut app:</div>
+          <div id="code">····</div>
+          <button class="btn ghost" id="newCodeBtn" style="padding:6px 10px;font-size:13px">New code</button>
+        </div>
+      </div>
+      <div id="viewers"><div class="muted hint">No phones connected yet.</div></div>
+    </div>
+
+    <div class="card stack">
+      <h2>Stream settings</h2>
+      <label class="opt"><span>Quality</span>
+        <select id="bitrate" class="field">
+          <option value="4000000">Light (4 Mbps)</option>
+          <option value="10000000" selected>High (10 Mbps)</option>
+          <option value="20000000">Max (20 Mbps)</option>
+        </select></label>
+      <label class="opt"><span>Frame rate</span>
+        <select id="fps" class="field">
+          <option value="30" selected>30 fps</option>
+          <option value="60">60 fps</option>
+        </select></label>
+      <label class="opt"><span>Favour</span>
+        <select id="hint" class="field">
+          <option value="motion" selected>Smooth playback</option>
+          <option value="detail">Sharp stills</option>
+        </select></label>
+      <div class="hint muted">Sound only comes through when you share your <b>entire screen</b> and tick "Share system audio". Window sharing on Windows has no sound.</div>
+    </div>
+
+    <div class="card notes">
+      <div class="row" style="justify-content:space-between"><h2>Notes from your phone</h2><button class="btn ghost" id="copyNotes" style="padding:6px 10px;font-size:13px">Copy all</button></div>
+      <div id="notes"><div class="muted hint" style="margin-top:8px">Notes you add on the phone show up here.</div></div>
+    </div>
+  </aside>
+</main>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="common.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const canCrop = 'MediaStreamTrackProcessor' in window && 'MediaStreamTrackGenerator' in window;
+if (!canCrop) $('#unsupported').hidden = false;
+
+let code = localStorage.getItem('sc.deskCode') || SC.newCode();
+let peer = null;
+let cap = null;            // MediaStream from getDisplayMedia
+let outStream = null;      // what phones receive
+let generator = null;
+let cropN = JSON.parse(localStorage.getItem('sc.crop') || 'null') || { x: 0, y: 0, w: 1, h: 1 }; // normalised 0..1
+let grabQueue = [];        // data connections waiting for a full-res still
+const viewers = new Map(); // peerId -> { conn, call }
+const notes = [];
+
+/* ---------- signalling ---------- */
+function startPeer() {
+  if (peer) peer.destroy();
+  setNet('', 'Connecting…');
+  $('#code').textContent = code;
+  drawQR();
+  peer = new Peer(SC.PREFIX + code, SC.peerOptions());
+  peer.on('open', () => setNet('live', 'Ready for your phone'));
+  peer.on('error', err => {
+    if (err.type === 'unavailable-id') { code = SC.newCode(); localStorage.setItem('sc.deskCode', code); return startPeer(); }
+    if (err.type === 'peer-unavailable') return;
+    setNet('err', 'Connection problem: ' + err.type);
+  });
+  peer.on('disconnected', () => { setNet('err', 'Reconnecting…'); setTimeout(() => peer && !peer.destroyed && peer.reconnect(), 1500); });
+  peer.on('connection', conn => {
+    conn.on('open', () => {
+      viewers.set(conn.peer, { conn, call: null, name: conn.metadata?.name || 'Phone' });
+      sendHello(conn);
+      callViewer(conn.peer);
+      renderViewers();
+    });
+    conn.on('data', d => onData(conn, d));
+    const drop = () => { const v = viewers.get(conn.peer); v?.call?.close(); viewers.delete(conn.peer); renderViewers(); };
+    conn.on('close', drop); conn.on('error', drop);
+  });
+}
+function setNet(cls, text) { $('#netDot').className = 'dot ' + cls; $('#netText').textContent = text; }
+function viewerURL() { return new URL('view.html' + location.search + '#' + code, location.href).href; }
+function drawQR() {
+  const qr = qrcode(0, 'M'); qr.addData(viewerURL()); qr.make();
+  $('#qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+}
+function sendHello(conn) {
+  const t = outStream?.getVideoTracks()[0];
+  const s = t?.getSettings?.() || {};
+  conn.send({ type: 'hello', live: !!outStream, audio: !!outStream?.getAudioTracks().length, crop: cropPx() });
+}
+function callViewer(id) {
+  const v = viewers.get(id);
+  if (!v || !outStream) return;
+  v.call?.close();
+  const call = peer.call(id, outStream);
+  v.call = call;
+  call.on('stream', () => {});
+  call.peerConnection && waitSenders(call);
+}
+function waitSenders(call, tries = 0) {
+  const pc = call.peerConnection;
+  if (pc && pc.connectionState === 'connected') return applyBitrate(pc);
+  if (tries < 40) setTimeout(() => waitSenders(call, tries + 1), 250);
+}
+async function applyBitrate(pc) {
+  const max = Number($('#bitrate').value);
+  for (const s of pc.getSenders()) {
+    if (s.track?.kind !== 'video') continue;
+    const p = s.getParameters();
+    if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+    p.encodings[0].maxBitrate = max;
+    p.encodings[0].maxFramerate = Number($('#fps').value);
+    p.degradationPreference = $('#hint').value === 'motion' ? 'maintain-framerate' : 'maintain-resolution';
+    try { await s.setParameters(p); } catch (e) { console.warn('bitrate', e); }
+  }
+}
+function renderViewers() {
+  const el = $('#viewers');
+  if (!viewers.size) { el.innerHTML = '<div class="muted hint">No phones connected yet.</div>'; return; }
+  el.innerHTML = [...viewers.values()].map(v => `<div class="viewer"><span class="row"><span class="dot live"></span>${SC.esc(v.name)}</span><span class="muted">${outStream ? 'watching' : 'waiting for you to share'}</span></div>`).join('');
+}
+function onData(conn, d) {
+  if (!d || typeof d !== 'object') return;
+  if (d.type === 'grab') grabQueue.push(conn);
+  if (d.type === 'note') { notes.unshift(d); renderNotes(); }
+}
+function renderNotes() {
+  $('#notes').innerHTML = notes.map(n => `<div class="n">${n.img ? `<img src="${n.img}" alt="">` : '<div></div>'}<div><div class="t muted">${SC.esc(SC.timeLabel(n.ts))}</div><div>${SC.esc(n.text || '(no text)')}</div></div></div>`).join('');
+}
+$('#copyNotes').onclick = () => navigator.clipboard.writeText(notes.slice().reverse().map(n => `- [${SC.timeLabel(n.ts)}] ${n.text}`).join('\n'));
+$('#newCodeBtn').onclick = () => { code = SC.newCode(); localStorage.setItem('sc.deskCode', code); startPeer(); };
+localStorage.setItem('sc.deskCode', code);
+
+/* ---------- capture ---------- */
+async function startCapture() {
+  stopCapture(false);
+  try {
+    cap = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: Number($('#fps').value) }, cursor: 'never' },
+      audio: { suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: 'include'
+    });
+  } catch (e) { return; }
+  const vt = cap.getVideoTracks()[0];
+  vt.contentHint = $('#hint').value;
+  vt.addEventListener('ended', () => stopCapture(true));
+  $('#capVideo').srcObject = cap;
+  $('#empty').hidden = true; $('#capArea').hidden = false;
+
+  if (canCrop) {
+    const processor = new MediaStreamTrackProcessor({ track: vt });
+    generator = new MediaStreamTrackGenerator({ kind: 'video' });
+    generator.contentHint = $('#hint').value;
+    pump(processor.readable.getReader(), generator.writable.getWriter(), cap);
+    outStream = new MediaStream([generator, ...cap.getAudioTracks()]);
+  } else {
+    outStream = new MediaStream([vt, ...cap.getAudioTracks()]);
+  }
+  for (const id of viewers.keys()) { sendHello(viewers.get(id).conn); callViewer(id); }
+  renderViewers();
+  layoutCrop();
+}
+async function pump(reader, writer, src) {
+  while (cap === src) {
+    let r;
+    try { r = await reader.read(); } catch { break; }
+    if (r.done) break;
+    const frame = r.value;
+    const W = frame.displayWidth, H = frame.displayHeight;
+    let out = frame;
+    const full = cropN.x <= 0 && cropN.y <= 0 && cropN.w >= 1 && cropN.h >= 1;
+    if (!full) {
+      const x = even(cropN.x * W), y = even(cropN.y * H);
+      const w = Math.max(16, even(Math.min(cropN.w * W, W - x))), h = Math.max(16, even(Math.min(cropN.h * H, H - y)));
+      try {
+        out = new VideoFrame(frame, { visibleRect: { x, y, width: w, height: h }, displayWidth: w, displayHeight: h });
+        frame.close();
+      } catch (e) { out = frame; }
+    }
+    if (grabQueue.length) sendStill(out.clone(), grabQueue.splice(0));
+    try { await writer.write(out); } catch { out.close?.(); break; }
+  }
+}
+const even = n => Math.max(0, Math.round(n / 2) * 2);
+async function sendStill(frame, conns) {
+  try {
+    const c = new OffscreenCanvas(frame.displayWidth, frame.displayHeight);
+    c.getContext('2d').drawImage(frame, 0, 0);
+    frame.close();
+    const blob = await c.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
+    const buf = await blob.arrayBuffer();
+    for (const conn of conns) conn.open && conn.send({ type: 'still', w: c.width, h: c.height, data: buf });
+  } catch (e) { console.warn('still', e); frame.close?.(); }
+}
+function stopCapture(updateUI = true) {
+  if (cap) cap.getTracks().forEach(t => t.stop());
+  cap = null; outStream = null;
+  generator?.stop?.(); generator = null;
+  for (const v of viewers.values()) { v.call?.close(); v.call = null; if (v.conn.open) v.conn.send({ type: 'hello', live: false }); }
+  if (updateUI) { $('#empty').hidden = false; $('#capArea').hidden = true; renderViewers(); }
+}
+$('#startBtn').onclick = startCapture;
+$('#changeBtn').onclick = startCapture;
+$('#stopBtn').onclick = () => stopCapture(true);
+for (const id of ['#bitrate', '#fps', '#hint']) $(id).onchange = () => {
+  localStorage.setItem('sc.' + id.slice(1), $(id).value);
+  const vt = cap?.getVideoTracks()[0];
+  if (vt) { vt.contentHint = $('#hint').value; vt.applyConstraints({ frameRate: { ideal: Number($('#fps').value) } }).catch(() => {}); }
+  if (generator) generator.contentHint = $('#hint').value;
+  for (const v of viewers.values()) v.call?.peerConnection && applyBitrate(v.call.peerConnection);
+};
+for (const id of ['bitrate', 'fps', 'hint']) { const s = localStorage.getItem('sc.' + id); if (s) $('#' + id).value = s; }
+
+/* ---------- crop box ---------- */
+const wrap = $('#capWrap'), box = $('#crop'), vid = $('#capVideo');
+function cropPx() {
+  const t = cap?.getVideoTracks()[0]?.getSettings?.() || {};
+  return { w: Math.round(cropN.w * (t.width || 0)), h: Math.round(cropN.h * (t.height || 0)) };
+}
+function layoutCrop() {
+  box.style.left = cropN.x * 100 + '%'; box.style.top = cropN.y * 100 + '%';
+  box.style.width = cropN.w * 100 + '%'; box.style.height = cropN.h * 100 + '%';
+  const p = cropPx();
+  $('#cropTag').textContent = p.w ? `${p.w} × ${p.h} to phone` : 'Phone view';
+  box.style.boxShadow = (cropN.w >= 1 && cropN.h >= 1) ? 'none' : '';
+}
+function saveCrop() {
+  localStorage.setItem('sc.crop', JSON.stringify(cropN));
+  for (const v of viewers.values()) v.conn.open && v.conn.send({ type: 'crop', crop: cropPx() });
+}
+vid.addEventListener('loadedmetadata', layoutCrop);
+vid.addEventListener('resize', layoutCrop);
+$('#fullBtn').onclick = () => { cropN = { x: 0, y: 0, w: 1, h: 1 }; layoutCrop(); saveCrop(); };
+
+function srcAspect() { return (vid.videoWidth || 16) / (vid.videoHeight || 9); }
+function constrain(r, anchor) {
+  const a = $('#aspect').value;
+  if (a !== 'free') {
+    const want = Number(a) / srcAspect(); // ratio in normalised units
+    if (r.w / r.h > want) r.w = r.h * want; else r.h = r.w / want;
+    if (anchor === 'nw') { r.x = r.x2 - r.w; r.y = r.y2 - r.h; }
+    if (anchor === 'ne') { r.y = r.y2 - r.h; }
+    if (anchor === 'sw') { r.x = r.x2 - r.w; }
+  }
+  r.w = Math.min(r.w, 1); r.h = Math.min(r.h, 1);
+  r.x = Math.min(Math.max(0, r.x), 1 - r.w); r.y = Math.min(Math.max(0, r.y), 1 - r.h);
+  return { x: r.x, y: r.y, w: r.w, h: r.h };
+}
+let drag = null;
+function pt(e) { const b = wrap.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), y: Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)) }; }
+wrap.addEventListener('pointerdown', e => {
+  wrap.setPointerCapture(e.pointerId);
+  const p = pt(e), h = e.target.dataset?.h;
+  if (h) drag = { mode: 'resize', h, start: { ...cropN } };
+  else if (e.target === box && !(cropN.w >= 0.999 && cropN.h >= 0.999)) drag = { mode: 'move', p, start: { ...cropN } };
+  else { drag = { mode: 'draw', p }; wrap.classList.add('drawing'); }
+});
+wrap.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const p = pt(e), s = drag.start;
+  if (drag.mode === 'move') {
+    cropN = constrain({ x: s.x + p.x - drag.p.x, y: s.y + p.y - drag.p.y, w: s.w, h: s.h });
+  } else if (drag.mode === 'draw') {
+    const x = Math.min(p.x, drag.p.x), y = Math.min(p.y, drag.p.y);
+    const w = Math.abs(p.x - drag.p.x), h = Math.abs(p.y - drag.p.y);
+    if (w < 0.01 || h < 0.01) return;
+    cropN = constrain({ x, y, w, h, x2: x + w, y2: y + h }, p.x < drag.p.x ? (p.y < drag.p.y ? 'nw' : 'sw') : (p.y < drag.p.y ? 'ne' : 'se'));
+  } else {
+    const x1 = s.x, y1 = s.y, x2 = s.x + s.w, y2 = s.y + s.h;
+    let r = { x1, y1, x2, y2 };
+    if (drag.h.includes('n')) r.y1 = Math.min(p.y, y2 - 0.02);
+    if (drag.h.includes('s')) r.y2 = Math.max(p.y, y1 + 0.02);
+    if (drag.h.includes('w')) r.x1 = Math.min(p.x, x2 - 0.02);
+    if (drag.h.includes('e')) r.x2 = Math.max(p.x, x1 + 0.02);
+    cropN = constrain({ x: r.x1, y: r.y1, w: r.x2 - r.x1, h: r.y2 - r.y1, x2: r.x2, y2: r.y2 }, drag.h);
+  }
+  layoutCrop();
+});
+const endDrag = () => { if (drag) { drag = null; wrap.classList.remove('drawing'); saveCrop(); } };
+wrap.addEventListener('pointerup', endDrag);
+wrap.addEventListener('pointercancel', endDrag);
+$('#aspect').onchange = () => { cropN = constrain({ ...cropN, x2: cropN.x + cropN.w, y2: cropN.y + cropN.h }, 'se'); layoutCrop(); saveCrop(); };
+
+layoutCrop();
+startPeer();
+</script>
+</body>
+</html>

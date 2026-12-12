@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sidecut">
+<meta name="theme-color" content="#0d0e12">
+<title>Sidecut</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="base.css">
+<style>
+  html, body { overflow: hidden; overscroll-behavior: none; }
+  body { position: fixed; inset: 0; }
+  .screen { position: absolute; inset: 0; }
+  [hidden] { display: none !important; }
+
+  /* ---------- home ---------- */
+  #home { overflow-y: auto; padding: calc(env(safe-area-inset-top) + 28px) 22px calc(env(safe-area-inset-bottom) + 28px); }
+  #home .wordmark { font-size: 24px; }
+  #home h1 { font-size: 30px; line-height: 1.1; letter-spacing: -.02em; margin: 26px 0 8px; }
+  .codeIn { width: 100%; text-align: center; font: 800 40px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .3em; text-transform: uppercase;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px 0 16px .3em; color: var(--lime); }
+  .codeIn::placeholder { color: #3a3f4b; }
+  .stackL > * + * { margin-top: 12px; }
+  .wide { width: 100%; padding: 15px; font-size: 16px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .tile h3 { margin: 0 0 4px; font-size: 15px; }
+  .err { color: var(--red); font-size: 14px; min-height: 20px; }
+  .install { border-style: dashed; }
+  .linkrow { display: flex; justify-content: space-between; align-items: center; }
+
+  /* ---------- stage ---------- */
+  #stage { background: #000; }
+  #frame { position: absolute; container-type: size; overflow: visible; }
+  #frame video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; object-fit: fill; }
+  #ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  #soc { position: absolute; inset: 0; pointer-events: none; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.45); }
+  #soc svg.i { width: 100%; height: 100%; stroke-width: 1.9; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+  .waiting { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 30px; color: var(--muted); }
+  .waiting b { color: var(--text); display: block; font-size: 18px; margin-bottom: 6px; }
+
+  .hud { transition: opacity .2s; }
+  #stage.clean .hud { opacity: 0; pointer-events: none; }
+  #topbar { position: absolute; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; display: flex; justify-content: space-between; align-items: center;
+    background: linear-gradient(rgba(0,0,0,.6), transparent); }
+  .pill { display: inline-flex; align-items: center; gap: 8px; background: rgba(20,22,28,.78); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    border-radius: 999px; padding: 8px 13px; font-size: 13px; font-weight: 600; border: 1px solid rgba(255,255,255,.08); }
+  .round { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: rgba(20,22,28,.78); border: 1px solid rgba(255,255,255,.08);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: #fff; padding: 0; }
+  #toolbar { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 10px calc(env(safe-area-inset-bottom) + 10px); background: linear-gradient(transparent, rgba(0,0,0,.65)); }
+  #tools { display: flex; justify-content: space-around; background: rgba(20,22,28,.82); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+    border-radius: 20px; padding: 6px; border: 1px solid rgba(255,255,255,.08); max-width: 460px; margin: 0 auto; }
+  #tools button { background: none; border: 0; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 600;
+    padding: 6px 4px; min-width: 58px; border-radius: 12px; }
+  #tools button.on { color: var(--lime); }
+  #tools button:active { background: rgba(255,255,255,.08); }
+  #transport { display: flex; align-items: center; gap: 10px; max-width: 460px; margin: 0 auto 8px; }
+  #transport input { flex: 1; accent-color: var(--lime); }
+  #transport .t { font: 600 12px ui-monospace, Menlo, monospace; min-width: 84px; text-align: right; }
+  #scope { position: absolute; left: 12px; width: min(46vw, 230px); height: calc(min(46vw, 230px) * .56); background: rgba(0,0,0,.72); border-radius: 10px;
+    border: 1px solid rgba(255,255,255,.12); bottom: calc(env(safe-area-inset-bottom) + 92px); }
+  #toast { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%); background: var(--lime); color: var(--lime-ink);
+    font-weight: 700; font-size: 13px; padding: 8px 14px; border-radius: 999px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
+  #toast.show { opacity: 1; }
+
+  /* ---------- sheets ---------- */
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.45); z-index: 20; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 21; background: var(--panel); border-radius: 22px 22px 0 0; border-top: 1px solid var(--line);
+    padding: 10px 18px calc(env(safe-area-inset-bottom) + 18px); max-height: 82%; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .sheet .grab { width: 38px; height: 5px; border-radius: 3px; background: #3a3f4b; margin: 0 auto 12px; }
+  .sheet h2 { font-size: 17px; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; }
+  .sect { margin: 16px 0 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 8px 13px; font-size: 14px; font-weight: 600; }
+  .chip.on { background: var(--lime); color: var(--lime-ink); border-color: var(--lime); }
+  .sheet img.preview { width: 100%; border-radius: 12px; background: #000; display: block; max-height: 48vh; object-fit: contain; }
+  .sheet textarea { min-height: 90px; resize: none; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  /* ---------- notes screen ---------- */
+  #notesScreen { overflow-y: auto; padding: calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 24px); background: var(--bg); z-index: 15; }
+  .nhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .note { display: grid; grid-template-columns: 110px 1fr auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+  .note img { width: 110px; border-radius: 8px; background: #000; display: block; }
+  .note .t { font-size: 12px; color: var(--muted); }
+  .note button { background: none; border: 0; color: var(--muted); padding: 4px; }
+
+  /* ---------- social preview chrome (sizes in container units of the 9:16 frame) ---------- */
+  .s-abs { position: absolute; }
+  .s-col { position: absolute; right: 2.6cqw; display: flex; flex-direction: column; align-items: center; gap: 4.2cqw; }
+  .s-ic { width: 8.4cqw; height: 8.4cqw; }
+  .s-n { font-size: 3cqw; font-weight: 600; margin-top: .6cqw; text-align: center; }
+  .s-item { display: flex; flex-direction: column; align-items: center; }
+  .s-av { width: 7.4cqw; height: 7.4cqw; border-radius: 50%; background: linear-gradient(135deg, #c8f53c, #3ad1c6); border: .5cqw solid #fff; flex: none; }
+  .s-handle { font-weight: 700; font-size: 3.7cqw; }
+  .s-cap { font-size: 3.5cqw; line-height: 1.3; max-width: 74cqw; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .s-small { font-size: 3.2cqw; display: flex; align-items: center; gap: 1.6cqw; }
+  .s-small svg.i { width: 3.6cqw !important; height: 3.6cqw !important; }
+  .s-btn { border: .3cqw solid rgba(255,255,255,.9); border-radius: 2cqw; padding: .8cqw 2.4cqw; font-size: 3.2cqw; font-weight: 700; }
+  .s-btn.fill { background: #fff; color: #000; text-shadow: none; border-color: #fff; border-radius: 99cqw; }
+  .s-top { position: absolute; top: 4.2cqh; left: 4cqw; right: 4cqw; display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 5cqw; }
+  .s-tabs { position: absolute; top: 4.2cqh; left: 0; right: 0; text-align: center; font-size: 4.2cqw; font-weight: 700; }
+  .s-tabs span { opacity: .6; margin: 0 2.4cqw; }
+  .s-tabs span.on { opacity: 1; border-bottom: .6cqw solid #fff; padding-bottom: 1cqw; }
+  .s-nav { position: absolute; left: 0; right: 0; bottom: 0; height: 7.4cqh; background: #000; display: flex; justify-content: space-around; align-items: center; text-shadow: none; }
+  .s-nav svg.i { width: 6.6cqw !important; height: 6.6cqw !important; }
+  .s-plus { width: 11cqw; height: 7cqw; border-radius: 2cqw; background: #fff; color: #000; display: grid; place-items: center; }
+  .s-prog { position: absolute; top: 2.4cqh; left: 2.4cqw; right: 2.4cqw; display: flex; gap: 1cqw; }
+  .s-prog i { flex: 1; height: .55cqw; background: rgba(255,255,255,.4); border-radius: 1cqw; }
+  .s-prog i:first-child { background: #fff; }
+  .s-msg { flex: 1; border: .3cqw solid rgba(255,255,255,.8); border-radius: 99cqw; padding: 2.6cqw 4cqw; font-size: 3.6cqw; }
+  .s-disc { width: 8cqw; height: 8cqw; border-radius: 2cqw; border: .5cqw solid #fff; background: #333; }
+  .s-bar { position: absolute; left: 0; right: 0; height: .5cqw; background: rgba(255,255,255,.35); }
+  .s-bar::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #fff; }
+  .feed-head, .feed-foot { position: absolute; left: 0; right: 0; color: #fff; display: flex; align-items: center; gap: 10px; padding: 0 12px; font-size: 14px; background: #000; }
+  .feed-head { height: 54px; top: -54px; font-weight: 700; }
+  .feed-foot { top: 100%; height: 104px; flex-direction: column; align-items: stretch; justify-content: flex-start; padding-top: 10px; gap: 6px; }
+  .feed-foot .ic { display: flex; gap: 16px; }
+  .feed-foot svg.i { width: 25px !important; height: 25px !important; }
+  .feed-head .s-av { width: 32px; height: 32px; border-width: 2px; }
+</style>
+</head>
+<body>
+
+<!-- ================= HOME ================= -->
+<section id="home" class="screen">
+  <span class="wordmark"><i></i>Sidecut</span>
+  <h1>See your cut where<br>people will watch it.</h1>
+  <p class="muted" style="margin:0 0 22px">Open <b style="color:var(--text)">Sidecut Desk</b> on your PC, share Premiere, then enter the code it shows.</p>
+
+  <div class="stackL">
+    <input id="codeIn" class="codeIn" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" placeholder="CODE">
+    <button class="btn primary wide" id="connectBtn">Connect to my PC</button>
+    <div class="err" id="homeErr"></div>
+  </div>
+
+  <div class="stackL" style="margin-top:10px">
+    <label class="tile linkrow" style="cursor:pointer">
+      <span><h3>Check a video from my phone</h3><span class="muted" style="font-size:14px">Play an export from Photos or Files with the same guides and previews.</span></span>
+      <span style="color:var(--lime)">›</span>
+      <input type="file" id="fileIn" accept="video/*" hidden>
+    </label>
+    <button class="tile linkrow" id="openNotes" style="width:100%;text-align:left;color:inherit">
+      <span><h3>Review notes</h3><span class="muted" style="font-size:14px" id="notesCount">No notes yet.</span></span>
+      <span style="color:var(--lime)">›</span>
+    </button>
+    <div class="tile install" id="installTip" hidden>
+      <h3>Put Sidecut on your home screen</h3>
+      <span class="muted" style="font-size:14px">In Safari, tap the Share button, then <b style="color:var(--text)">Add to Home Screen</b>. It opens full screen like a normal app.</span>
+    </div>
+    <div class="muted" style="font-size:13px;margin-top:8px">PC page: <span id="deskUrl" style="color:var(--text);word-break:break-all"></span></div>
+  </div>
+</section>
+
+<!-- ================= STAGE ================= -->
+<section id="stage" class="screen" hidden>
+  <div id="frame">
+    <video id="v" playsinline webkit-playsinline autoplay muted></video>
+    <div id="soc"></div>
+    <svg id="ov"></svg>
+  </div>
+  <div class="waiting" id="waiting" hidden><div><b id="waitTitle">Looking for your PC…</b><span id="waitText">Keep Sidecut Desk open on your PC.</span><br><br><button class="btn" id="retryBtn" hidden>Try again</button></div></div>
+  <canvas id="scope" width="256" height="144" hidden></canvas>
+
+  <div id="topbar" class="hud">
+    <span class="pill"><span class="dot" id="stDot"></span><span id="stText">Connecting</span></span>
+    <span style="display:flex;gap:8px">
+      <button class="round" id="soundBtn" aria-label="Sound"></button>
+      <button class="round" id="closeBtn" aria-label="Close"></button>
+    </span>
+  </div>
+  <div id="toolbar" class="hud">
+    <div id="transport" hidden>
+      <button class="round" id="playBtn" aria-label="Play"></button>
+      <input type="range" id="scrub" min="0" max="1000" value="0">
+      <span class="t" id="tc">0:00</span>
+    </div>
+    <div id="tools">
+      <button id="tView"></button>
+      <button id="tSocial"></button>
+      <button id="tScope"></button>
+      <button id="tGrab"></button>
+      <button id="tNote"></button>
+    </div>
+  </div>
+  <div id="toast"></div>
+</section>
+
+<!-- ================= NOTES ================= -->
+<section id="notesScreen" class="screen" hidden>
+  <div class="nhead">
+    <button class="round" id="notesBack" aria-label="Back"></button>
+    <b>Review notes</b>
+    <button class="btn" id="shareNotes" style="padding:8px 12px;font-size:14px">Share</button>
+  </div>
+  <div id="notesList"></div>
+  <button class="btn danger ghost wide" id="clearNotes" style="margin-top:18px">Clear all notes</button>
+</section>
+
+<!-- ================= SHEETS ================= -->
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="viewSheet" hidden>
+  <div class="grab"></div>
+  <h2>Guides <button class="btn ghost" data-close style="padding:6px 10px;font-size:14px">Done</button></h2>
+  <div class="chips" id="guideChips"></div>
+  <div class="sect">Letterbox</div>
+  <div class="chips" id="lbChips"></div>
+  <div class="sect">Picture</div>
+  <div class="chips" id="fitChips"></div>
+</div>
+<div class="sheet" id="socialSheet" hidden>
+  <div class="grab"></div>
+  <h2>Social preview <button class="btn ghost" data-close style="padding:6px 10px;font-size:14px">Done</button></h2>
+  <div class="chips" id="modeChips"></div>
+  <div class="sect">Your handle and caption</div>
+  <div class="stackL">
+    <input class="field" id="handleIn" placeholder="@yourhandle" autocapitalize="none" autocorrect="off">
+    <textarea class="field" id="captionIn" placeholder="Caption, to see how much of the frame it covers"></textarea>
+  </div>
+  <p class="muted" style="font-size:13px">Layouts and safe zones are approximate and change as apps update. Turn on <b style="color:var(--text)">Safe zones</b> under Guides to shade the areas the app's buttons and text cover.</p>
+</div>
+<div class="sheet" id="grabSheet" hidden>
+  <div class="grab"></div>
+  <h2>Frame grab <button class="btn ghost" data-close style="padding:6px 10px;font-size:14px">Close</button></h2>
+  <img class="preview" id="grabImg" alt="">
+  <p class="muted" style="font-size:13px" id="grabInfo"></p>
+  <button class="btn primary wide" id="grabSave">Save or share</button>
+</div>
+<div class="sheet" id="noteSheet" hidden>
+  <div class="grab"></div>
+  <h2>Add a note <button class="btn ghost" data-close style="padding:6px 10px;font-size:14px">Cancel</button></h2>
+  <img class="preview" id="noteImg" alt="" style="max-height:28vh">
+  <textarea class="field" id="noteText" placeholder="What needs changing here?" style="margin-top:12px"></textarea>
+  <button class="btn primary wide" id="noteSave" style="margin-top:12px">Save note</button>
+  <p class="muted" style="font-size:13px">Notes stay on this phone and also appear on Sidecut Desk while you're connected.</p>
+</div>
+
+<script src="vendor/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script src="view.js"></script>
+</body>
+</html>
