@@ -126,7 +126,10 @@ function onData(d) {
   if (d.type === 'hello') { $('#liveTransport').hidden = !d.transport; stage.classList.toggle('has-lt', !!d.transport); setLivePlay(false); }
   if (d.type === 'hello') { if ('label' in d) label = d.label || ''; if (!d.live) { v.srcObject = null; setWaiting('Connected to your PC', 'Now share a window in Sidecut Desk.'); status('live', 'Connected'); } }
   if (d.type === 'label') label = d.label || '';
-  if (d.type === 'tc') { hostTc = d.tc || ''; if (d.seq && !label) label = d.seq; if ('playing' in d) setLivePlay(d.playing); }
+  if (d.type === 'tc') {
+    hostTc = d.tc || ''; if (d.seq && !label) label = d.seq; if ('playing' in d) setLivePlay(d.playing);
+    if ('frac' in d && !ltScrubbing && Date.now() - ltSeekAt > 800) $('#ltScrub').value = Math.round(d.frac * 10000);
+  }
   if (d.type === 'still' && stillWaiter) { stillWaiter(new Blob([d.data], { type: 'image/jpeg' }), d.w, d.h); stillWaiter = null; }
 }
 function setWaiting(t, s) { $('#waiting').hidden = false; $('#waitTitle').textContent = t; $('#waitText').textContent = s; }
@@ -142,6 +145,13 @@ function setLivePlay(p) { livePlaying = !!p; $('#ltPlay').innerHTML = livePlayin
 setLivePlay(false);
 const sendTransport = action => e => { e.stopPropagation(); if (conn?.open) conn.send({ type: 'transport', action }); };
 $('#ltPlay').onclick = sendTransport('toggle');
+// timeline scrub bar: drags move Premiere's playhead
+let ltScrubbing = false, ltSeekAt = 0, ltSeekTimer = null;
+const ltScrub = $('#ltScrub');
+const sendSeek = () => { ltSeekAt = Date.now(); if (conn?.open) conn.send({ type: 'seek', frac: ltScrub.value / 10000 }); };
+ltScrub.addEventListener('pointerdown', e => { e.stopPropagation(); ltScrubbing = true; });
+ltScrub.addEventListener('input', () => { ltScrubbing = true; if (!ltSeekTimer) ltSeekTimer = setTimeout(() => { ltSeekTimer = null; sendSeek(); }, 60); });
+ltScrub.addEventListener('change', () => { clearTimeout(ltSeekTimer); ltSeekTimer = null; sendSeek(); ltScrubbing = false; });
 $('#ltBack').onclick = sendTransport('back');
 $('#ltFwd').onclick = sendTransport('fwd');
 

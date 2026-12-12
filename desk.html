@@ -265,6 +265,7 @@ function onData(conn, d) {
   }
   if (d.type === 'note') { notes.unshift(d); renderNotes(); }
   if (d.type === 'transport' && ['toggle', 'play', 'stop', 'back', 'fwd'].includes(d.action)) transport(d.action);
+  if (d.type === 'seek') seek(Number(d.frac));
 }
 function renderNotes() {
   $('#notes').innerHTML = notes.map(n => `<div class="n">${n.img ? `<img src="${n.img}" alt="">` : '<div></div>'}<div><div class="t muted">${SC.esc(SC.timeLabel(n.ts))}</div><div>${SC.esc(n.text || '(no text)')}</div></div></div>`).join('');
@@ -280,10 +281,24 @@ $('#label').oninput = () => {
   sendAll({ type: 'label', label: currentLabel() });
 };
 // Inside Premiere: read the active sequence name and playhead timecode
-const hostInfo = { seq: '', tc: '', moved: 0 };
+const hostInfo = { seq: '', tc: '', moved: 0, seeked: 0, pos: 0, end: 0 };
 const isPlaying = () => Date.now() - hostInfo.moved < 400;
 let wasPlaying = false;
-if (inPanel) setInterval(() => { const p = isPlaying(); if (p !== wasPlaying) { wasPlaying = p; sendAll({ type: 'tc', tc: hostInfo.tc, seq: hostInfo.seq, playing: p }); } }, 150);
+if (inPanel) setInterval(() => { const p = isPlaying(); if (p !== wasPlaying) { wasPlaying = p; sendAll({ type: 'tc', tc: hostInfo.tc, seq: hostInfo.seq, playing: p, frac: hostInfo.end ? hostInfo.pos / hostInfo.end : 0 }); } }, 150);
+let seekBusy = false, seekNext = null;
+function seek(frac) {
+  if (!inPanel || !isFinite(frac)) return;
+  hostInfo.seeked = Date.now();
+  if (isPlaying()) { hostInfo.moved = 0; transport('stop'); }
+  seekNext = frac;
+  if (seekBusy) return;          // only the newest position matters while dragging
+  const go = () => {
+    if (seekNext === null) { seekBusy = false; return; }
+    seekBusy = true; const f = seekNext; seekNext = null;
+    window.__adobe_cep__.evalScript(`sidecutSeek(${f.toFixed(6)})`, () => { hostInfo.seeked = Date.now(); go(); });
+  };
+  go();
+}
 function transport(action) {
   if (!inPanel) return;
   if (action === 'toggle') action = isPlaying() ? 'stop' : 'play';
@@ -300,9 +315,10 @@ if (inPanel) {
       let d; try { d = JSON.parse(res); } catch { return; }
       const seqChanged = d.seq !== hostInfo.seq;
       if (d.tc === hostInfo.tc && !seqChanged) return;
-      hostInfo.seq = d.seq; hostInfo.tc = d.tc; hostInfo.moved = Date.now();
+      hostInfo.seq = d.seq; hostInfo.tc = d.tc; hostInfo.pos = d.pos || 0; hostInfo.end = d.end || 0;
+      if (Date.now() - hostInfo.seeked > 600) hostInfo.moved = Date.now();   // a seek is not playback
       $('#seqInfo').textContent = d.seq ? `${d.seq} · ${d.tc}` : 'No sequence open';
-      sendAll({ type: 'tc', tc: d.tc, seq: d.seq, playing: true });
+      sendAll({ type: 'tc', tc: d.tc, seq: d.seq, playing: isPlaying(), frac: hostInfo.end ? hostInfo.pos / hostInfo.end : 0 });
       if (seqChanged) sendAll({ type: 'label', label: currentLabel() });
     });
   }, 120);

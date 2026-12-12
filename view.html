@@ -94,8 +94,12 @@
   #liveTransport { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 86px); display: flex; justify-content: center; align-items: center; gap: 18px; pointer-events: none; }
   #liveTransport button { pointer-events: auto; }
   #liveTransport .big { width: 56px; height: 56px; }
+  #liveTransport { flex-wrap: wrap; row-gap: 10px; }
+  #ltScrubRow { flex-basis: 100%; display: flex; justify-content: center; padding: 0 16px; pointer-events: auto; }
+  #ltScrub { width: 100%; max-width: 440px; accent-color: var(--lime); height: 30px; }
+  #stage.has-lt #scope, #stage.has-lt #meters { bottom: calc(env(safe-area-inset-bottom) + 196px) !important; }
   #stage.has-lt #scope, #stage.has-lt #meters { bottom: calc(env(safe-area-inset-bottom) + 156px); }
-  @media (orientation: landscape) and (max-height: 520px) { #liveTransport { bottom: 12px; right: 90px; } #stage.has-lt #scope, #stage.has-lt #meters { bottom: 12px; } }
+  @media (orientation: landscape) and (max-height: 520px) { #liveTransport { bottom: 8px; right: 90px; left: 250px; row-gap: 4px; } #liveTransport .big { width: 46px; height: 46px; } #stage.has-lt #scope, #stage.has-lt #meters { bottom: 12px !important; } }
   #toast { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%); background: var(--lime); color: var(--lime-ink);
     font-weight: 700; font-size: 13px; padding: 8px 14px; border-radius: 999px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
   #toast.show { opacity: 1; }
@@ -215,6 +219,7 @@
     <span class="t" id="tc">0:00</span>
   </div>
   <div id="liveTransport" class="hud" hidden>
+    <div id="ltScrubRow"><input type="range" id="ltScrub" min="0" max="10000" value="0" aria-label="Timeline"></div>
     <button class="round" id="ltBack" aria-label="Back one frame"></button>
     <button class="round big" id="ltPlay" aria-label="Play or stop"></button>
     <button class="round" id="ltFwd" aria-label="Forward one frame"></button>

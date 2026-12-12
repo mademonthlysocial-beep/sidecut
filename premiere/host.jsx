@@ -5,8 +5,10 @@ function sidecutInfo() {
     var s = app.project.activeSequence;
     if (!s) return '{"seq":"","tc":""}';
     var st = s.getSettings();
-    var tc = s.getPlayerPosition().getFormatted(st.videoFrameRate, st.videoDisplayFormat);
-    return '{"seq":"' + sidecutEsc(s.name) + '","tc":"' + sidecutEsc(tc) + '"}';
+    var p = s.getPlayerPosition();
+    var tc = p.getFormatted(st.videoFrameRate, st.videoDisplayFormat);
+    var end = 0; try { end = parseFloat(s.end); } catch (e2) { }
+    return '{"seq":"' + sidecutEsc(s.name) + '","tc":"' + sidecutEsc(tc) + '","pos":' + parseFloat(p.ticks) + ',"end":' + (end || 0) + '}';
   } catch (e) {
     return '{"seq":"","tc":""}';
   }
@@ -29,6 +31,22 @@ function sidecutTransport(action) {
       return 'ok';
     }
     return 'unknown';
+  } catch (e) {
+    return 'err:' + e;
+  }
+}
+
+// Move the playhead to a fraction (0..1) of the sequence, from the phone's scrub bar.
+function sidecutSeek(frac) {
+  try {
+    var s = app.project.activeSequence;
+    if (!s) return 'noseq';
+    var end = parseFloat(s.end);
+    var f = Math.min(1, Math.max(0, parseFloat(frac)));
+    var frame = parseFloat(s.getSettings().videoFrameRate.ticks);
+    var t = Math.round((end * f) / frame) * frame;   // snap to a whole frame
+    s.setPlayerPosition(String(Math.min(t, Math.max(0, end - frame))));
+    return 'ok';
   } catch (e) {
     return 'err:' + e;
   }
