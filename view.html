@@ -37,7 +37,24 @@
   /* ---------- stage ---------- */
   #stage { background: #000; }
   #frame { position: absolute; container-type: size; overflow: visible; }
-  #frame video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; object-fit: fill; }
+  #stage { touch-action: none; }
+  #clip { position: absolute; inset: 0; overflow: hidden; }
+  #frame video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; object-fit: fill; transform-origin: 50% 50%; }
+  #reads { position: absolute; inset: 0; pointer-events: none; }
+  .ro { position: absolute; pointer-events: auto; touch-action: none; font: 700 12px/1 ui-monospace, "SF Mono", Menlo, monospace; color: #fff; background: rgba(0,0,0,.6);
+    border: 1px solid rgba(255,255,255,.15); padding: 6px 8px; border-radius: 8px; white-space: nowrap; transform: translate(-50%, -50%); user-select: none; -webkit-user-select: none; }
+  .ro.dragging { border-color: var(--lime); }
+  #zoomTag { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 96px); pointer-events: none; }
+  #meters { position: absolute; right: 12px; width: 30px; height: calc(min(46vw, 230px) * .56); background: rgba(0,0,0,.72); border-radius: 8px;
+    border: 1px solid rgba(255,255,255,.12); bottom: calc(env(safe-area-inset-bottom) + 92px); }
+  #scope.square { width: calc(min(46vw, 230px) * .7); height: calc(min(46vw, 230px) * .7); }
+  .sync { display: flex; align-items: center; gap: 8px; }
+  .sync .val { flex: 1; text-align: center; font: 700 16px ui-monospace, Menlo, monospace; }
+  .sync .chip { padding: 8px 10px; }
+  .acct { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center; }
+  .acct .av { width: 64px; height: 64px; border-radius: 50%; background: linear-gradient(135deg, #c8f53c, #3ad1c6) center/cover; border: 2px solid var(--line); }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .lbl { font-size: 12px; color: var(--muted); margin-bottom: 4px; display: block; }
   #ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
   #soc { position: absolute; inset: 0; pointer-events: none; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.45); }
   #soc svg.i { width: 100%; height: 100%; stroke-width: 1.9; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
@@ -59,11 +76,21 @@
     padding: 6px 4px; min-width: 58px; border-radius: 12px; }
   #tools button.on { color: var(--lime); }
   #tools button:active { background: rgba(255,255,255,.08); }
-  #transport { display: flex; align-items: center; gap: 10px; max-width: 460px; margin: 0 auto 8px; }
+  #transport { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 84px); display: flex; align-items: center; gap: 10px; max-width: 460px; margin: 0 auto; padding: 0 12px; }
   #transport input { flex: 1; accent-color: var(--lime); }
   #transport .t { font: 600 12px ui-monospace, Menlo, monospace; min-width: 84px; text-align: right; }
   #scope { position: absolute; left: 12px; width: min(46vw, 230px); height: calc(min(46vw, 230px) * .56); background: rgba(0,0,0,.72); border-radius: 10px;
     border: 1px solid rgba(255,255,255,.12); bottom: calc(env(safe-area-inset-bottom) + 92px); }
+  @media (orientation: landscape) and (max-height: 520px) {
+    #toolbar { left: auto; top: 0; bottom: 0; right: 0; padding: 0 calc(env(safe-area-inset-right) + 8px) 0 8px; display: flex; align-items: center; background: linear-gradient(90deg, transparent, rgba(0,0,0,.55)); }
+    #tools { flex-direction: column; padding: 4px; }
+    #tools button { min-width: 54px; padding: 5px 4px; }
+    #topbar { padding-left: calc(env(safe-area-inset-left) + 12px); padding-right: calc(env(safe-area-inset-right) + 84px); }
+    #transport { bottom: 10px; right: 90px; left: env(safe-area-inset-left); max-width: none; }
+    #scope { bottom: 12px; left: calc(env(safe-area-inset-left) + 12px); }
+    #meters { bottom: 12px; right: calc(env(safe-area-inset-right) + 92px); }
+    #zoomTag { bottom: 16px; }
+  }
   #toast { position: absolute; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%); background: var(--lime); color: var(--lime-ink);
     font-weight: 700; font-size: 13px; padding: 8px 14px; border-radius: 999px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
   #toast.show { opacity: 1; }
@@ -160,12 +187,15 @@
 <!-- ================= STAGE ================= -->
 <section id="stage" class="screen" hidden>
   <div id="frame">
-    <video id="v" playsinline webkit-playsinline autoplay muted></video>
+    <div id="clip"><video id="v" playsinline webkit-playsinline autoplay muted></video></div>
     <div id="soc"></div>
-    <svg id="ov"></svg>
+    <svg id="ov" xmlns="http://www.w3.org/2000/svg"></svg>
   </div>
+  <div id="reads"></div>
+  <div id="zoomTag" class="pill" hidden></div>
   <div class="waiting" id="waiting" hidden><div><b id="waitTitle">Looking for your PC…</b><span id="waitText">Keep Sidecut Desk open on your PC.</span><br><br><button class="btn" id="retryBtn" hidden>Try again</button></div></div>
   <canvas id="scope" width="256" height="144" hidden></canvas>
+  <canvas id="meters" width="60" height="144" hidden></canvas>
 
   <div id="topbar" class="hud">
     <span class="pill"><span class="dot" id="stDot"></span><span id="stText">Connecting</span></span>
@@ -174,12 +204,12 @@
       <button class="round" id="closeBtn" aria-label="Close"></button>
     </span>
   </div>
+  <div id="transport" class="hud" hidden>
+    <button class="round" id="playBtn" aria-label="Play"></button>
+    <input type="range" id="scrub" min="0" max="1000" value="0">
+    <span class="t" id="tc">0:00</span>
+  </div>
   <div id="toolbar" class="hud">
-    <div id="transport" hidden>
-      <button class="round" id="playBtn" aria-label="Play"></button>
-      <input type="range" id="scrub" min="0" max="1000" value="0">
-      <span class="t" id="tc">0:00</span>
-    </div>
     <div id="tools">
       <button id="tView"></button>
       <button id="tSocial"></button>
@@ -212,21 +242,48 @@
   <div class="chips" id="lbChips"></div>
   <div class="sect">Picture</div>
   <div class="chips" id="fitChips"></div>
+  <div class="sect">Scopes</div>
+  <div class="chips" id="scopeChips"></div>
+  <div class="sect">Readouts <span style="text-transform:none;letter-spacing:0;font-weight:500">(drag them anywhere)</span></div>
+  <div class="chips" id="roChips"></div>
+  <button class="btn ghost" id="resetRo" style="margin-top:10px;padding:7px 12px;font-size:14px">Reset positions</button>
+  <div class="sect">Sound and sync</div>
+  <div class="chips" id="soundChips"></div>
+  <div class="sync" style="margin-top:10px">
+    <button class="chip" data-sync="-50">−50</button><button class="chip" data-sync="-10">−10</button>
+    <span class="val" id="syncVal">0 ms</span>
+    <button class="chip" data-sync="10">+10</button><button class="chip" data-sync="50">+50</button>
+  </div>
+  <p class="muted" style="font-size:13px;margin:8px 0 0">Plus delays the sound, minus delays the picture. Tap the value to reset to 0.</p>
 </div>
 <div class="sheet" id="socialSheet" hidden>
   <div class="grab"></div>
   <h2>Social preview <button class="btn ghost" data-close style="padding:6px 10px;font-size:14px">Done</button></h2>
   <div class="chips" id="modeChips"></div>
-  <div class="sect">Your handle and caption</div>
+  <div class="sect">Preview account</div>
   <div class="stackL">
-    <input class="field" id="handleIn" placeholder="@yourhandle" autocapitalize="none" autocorrect="off">
-    <textarea class="field" id="captionIn" placeholder="Caption, to see how much of the frame it covers"></textarea>
+    <div class="acct">
+      <label class="av" id="avPick" style="cursor:pointer"><input type="file" id="avIn" accept="image/*" hidden></label>
+      <div class="stackL" style="margin:0">
+        <input class="field" data-acct="name" placeholder="Display name">
+        <input class="field" data-acct="handle" placeholder="@yourhandle" autocapitalize="none" autocorrect="off" style="margin-top:8px">
+      </div>
+    </div>
+    <div class="grid3">
+      <label><span class="lbl">Likes</span><input class="field" data-acct="likes" inputmode="text"></label>
+      <label><span class="lbl">Comments</span><input class="field" data-acct="comments" inputmode="text"></label>
+      <label><span class="lbl">Shares</span><input class="field" data-acct="shares" inputmode="text"></label>
+    </div>
+    <label><span class="lbl">Caption</span><textarea class="field" data-acct="caption" placeholder="Caption, to see how much of the frame it covers"></textarea></label>
+    <label><span class="lbl">Music line</span><input class="field" data-acct="music" placeholder="Original audio"></label>
+    <button class="btn ghost" id="avClear" style="padding:7px 12px;font-size:14px">Remove photo</button>
   </div>
   <p class="muted" style="font-size:13px">Layouts and safe zones are approximate and change as apps update. Turn on <b style="color:var(--text)">Safe zones</b> under Guides to shade the areas the app's buttons and text cover.</p>
 </div>
 <div class="sheet" id="grabSheet" hidden>
   <div class="grab"></div>
   <h2>Frame grab <button class="btn ghost" data-close style="padding:6px 10px;font-size:14px">Close</button></h2>
+  <div class="chips" id="grabChips" style="margin-bottom:10px"></div>
   <img class="preview" id="grabImg" alt="">
   <p class="muted" style="font-size:13px" id="grabInfo"></p>
   <button class="btn primary wide" id="grabSave">Save or share</button>

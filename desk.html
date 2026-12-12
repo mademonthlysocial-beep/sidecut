@@ -105,6 +105,8 @@
 
     <div class="card stack">
       <h2>Stream settings</h2>
+      <label class="opt"><span>Sequence name</span>
+        <input id="label" class="field" style="width:170px" placeholder="Shown on the phone"></label>
       <label class="opt"><span>Quality</span>
         <select id="bitrate" class="field">
           <option value="4000000">Light (4 Mbps)</option>
@@ -184,7 +186,7 @@ function drawQR() {
 function sendHello(conn) {
   const t = outStream?.getVideoTracks()[0];
   const s = t?.getSettings?.() || {};
-  conn.send({ type: 'hello', live: !!outStream, audio: !!outStream?.getAudioTracks().length, crop: cropPx() });
+  conn.send({ type: 'hello', live: !!outStream, audio: !!outStream?.getAudioTracks().length, crop: cropPx(), label: $('#label').value });
 }
 function callViewer(id) {
   const v = viewers.get(id);
@@ -228,6 +230,11 @@ function renderNotes() {
 $('#copyNotes').onclick = () => navigator.clipboard.writeText(notes.slice().reverse().map(n => `- [${SC.timeLabel(n.ts)}] ${n.text}`).join('\n'));
 $('#newCodeBtn').onclick = () => { code = SC.newCode(); localStorage.setItem('sc.deskCode', code); startPeer(); };
 localStorage.setItem('sc.deskCode', code);
+$('#label').value = localStorage.getItem('sc.label') || '';
+$('#label').oninput = () => {
+  localStorage.setItem('sc.label', $('#label').value);
+  for (const v of viewers.values()) v.conn.open && v.conn.send({ type: 'label', label: $('#label').value });
+};
 
 /* ---------- capture ---------- */
 async function startCapture() {
