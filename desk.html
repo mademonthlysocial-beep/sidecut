@@ -40,13 +40,35 @@
   .notes img { width: 96px; border-radius: 6px; background: #000; }
   .notes .t { font-size: 12px; }
   .warn { background: rgba(255,90,79,.12); border: 1px solid rgba(255,90,79,.35); color: #ffc9c4; border-radius: 12px; padding: 10px 12px; font-size: 13px; }
+  /* inside Premiere (Window > Extensions > Sidecut) */
+  body.panel { font-size: 13px; background: #1d1d1d; --bg: #1d1d1d; --panel: #252525; --panel-2: #2e2e2e; --line: #3a3a3a; }
+  body.panel header { padding: 10px 12px; }
+  body.panel header .wordmark { font-size: 16px; }
+  body.panel header .wordmark .muted, body.panel #netText { display: none; }
+  body.panel main { grid-template-columns: 1fr; padding: 10px 12px; gap: 10px; }
+  body.panel .card { padding: 12px; border-radius: 10px; }
+  body.panel #empty { aspect-ratio: auto; padding: 18px 12px; }
+  body.panel #empty h1 { font-size: 18px !important; }
+  body.panel #qr { width: 120px; height: 120px; padding: 6px; }
+  body.panel #code { font-size: 32px; }
+  body.panel .btn { padding: 8px 12px; }
+  body.panel label.opt select, body.panel label.opt input { width: 150px; }
+  #seqInfo { font: 600 12px ui-monospace, Consolas, monospace; color: var(--muted); }
+  .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 700; }
+  .switch i { width: 40px; height: 22px; border-radius: 11px; background: var(--panel-2); border: 1px solid var(--line); position: relative; transition: background .15s; }
+  .switch i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: left .15s, background .15s; }
+  .switch.on i { background: var(--lime); border-color: var(--lime); }
+  .switch.on i::after { left: 20px; background: var(--lime-ink); }
   kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; font-size: 12px; }
 </style>
 </head>
 <body>
 <header>
   <span class="wordmark"><i></i>Sidecut <span class="muted" style="font-weight:500">Desk</span></span>
-  <span class="row"><span class="dot" id="netDot"></span><span id="netText" class="muted">Connecting…</span></span>
+  <span class="row" style="gap:14px">
+    <span class="row"><span class="dot" id="netDot"></span><span id="netText" class="muted">Connecting…</span></span>
+    <span class="switch" id="onSwitch" role="switch" aria-checked="false"><i></i><span id="onText">Off</span></span>
+  </span>
 </header>
 <main>
   <section>
@@ -57,6 +79,7 @@
           <h1 style="margin:0;font-size:26px">Stream your edit to your phone.</h1>
           <p class="muted">Pick your Premiere Pro window (or the whole screen if you want sound), then drag a box around the Program Monitor. Your phone gets just that box, live.</p>
           <button class="btn primary" id="startBtn">Choose window to share</button>
+          <div id="capErr" class="warn" style="margin-top:14px" hidden></div>
         </div>
       </div>
       <div id="capArea" hidden class="stack">
@@ -100,6 +123,7 @@
           <button class="btn ghost" id="newCodeBtn" style="padding:6px 10px;font-size:13px">New code</button>
         </div>
       </div>
+      <div id="seqInfo" hidden></div>
       <div id="viewers"><div class="muted hint">No phones connected yet.</div></div>
     </div>
 
@@ -138,6 +162,16 @@
 <script src="common.js"></script>
 <script>
 const $ = s => document.querySelector(s);
+const inPanel = !!window.__adobe_cep__;   // running inside Premiere Pro as a CEP panel
+const PAGES = 'https://mademonthlysocial-beep.github.io/sidecut/';
+if (inPanel) {
+  document.body.classList.add('panel');
+  document.querySelector('#empty h1').textContent = 'Turn on to stream Premiere to your phone.';
+  document.querySelector('#empty p').textContent = 'Sidecut captures your screen, then you drag a box around the Program Monitor once. It remembers the box.';
+  $('#startBtn').textContent = 'Turn on';
+  $('#changeBtn').hidden = true;
+  $('#stopBtn').textContent = 'Turn off';
+}
 const canCrop = 'MediaStreamTrackProcessor' in window && 'MediaStreamTrackGenerator' in window;
 if (!canCrop) $('#unsupported').hidden = false;
 
@@ -178,7 +212,7 @@ function startPeer() {
   });
 }
 function setNet(cls, text) { $('#netDot').className = 'dot ' + cls; $('#netText').textContent = text; }
-function viewerURL() { return new URL('view.html' + location.search + '#' + code, location.href).href; }
+function viewerURL() { return new URL('view.html' + location.search + '#' + code, location.protocol === 'file:' ? PAGES : location.href).href; }
 function drawQR() {
   const qr = qrcode(0, 'M'); qr.addData(viewerURL()); qr.make();
   $('#qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
@@ -186,7 +220,8 @@ function drawQR() {
 function sendHello(conn) {
   const t = outStream?.getVideoTracks()[0];
   const s = t?.getSettings?.() || {};
-  conn.send({ type: 'hello', live: !!outStream, audio: !!outStream?.getAudioTracks().length, crop: cropPx(), label: $('#label').value });
+  conn.send({ type: 'hello', live: !!outStream, audio: !!outStream?.getAudioTracks().length, crop: cropPx(), label: currentLabel() });
+  if (hostInfo.tc) conn.send({ type: 'tc', tc: hostInfo.tc, seq: hostInfo.seq });
 }
 function callViewer(id) {
   const v = viewers.get(id);
@@ -231,21 +266,58 @@ $('#copyNotes').onclick = () => navigator.clipboard.writeText(notes.slice().reve
 $('#newCodeBtn').onclick = () => { code = SC.newCode(); localStorage.setItem('sc.deskCode', code); startPeer(); };
 localStorage.setItem('sc.deskCode', code);
 $('#label').value = localStorage.getItem('sc.label') || '';
+const currentLabel = () => $('#label').value || hostInfo.seq || '';
+const sendAll = msg => { for (const v of viewers.values()) v.conn.open && v.conn.send(msg); };
 $('#label').oninput = () => {
   localStorage.setItem('sc.label', $('#label').value);
-  for (const v of viewers.values()) v.conn.open && v.conn.send({ type: 'label', label: $('#label').value });
+  sendAll({ type: 'label', label: currentLabel() });
 };
+// Inside Premiere: read the active sequence name and playhead timecode
+const hostInfo = { seq: '', tc: '' };
+if (inPanel) {
+  $('#label').placeholder = 'Uses the sequence name';
+  $('#seqInfo').hidden = false;
+  let busy = false;
+  setInterval(() => {
+    if (busy) return; busy = true;
+    window.__adobe_cep__.evalScript('sidecutInfo()', res => {
+      busy = false;
+      let d; try { d = JSON.parse(res); } catch { return; }
+      const seqChanged = d.seq !== hostInfo.seq;
+      if (d.tc === hostInfo.tc && !seqChanged) return;
+      hostInfo.seq = d.seq; hostInfo.tc = d.tc;
+      $('#seqInfo').textContent = d.seq ? `${d.seq} · ${d.tc}` : 'No sequence open';
+      sendAll({ type: 'tc', tc: d.tc, seq: d.seq });
+      if (seqChanged) sendAll({ type: 'label', label: currentLabel() });
+    });
+  }, 120);
+}
 
 /* ---------- capture ---------- */
+async function grabScreen() {
+  const fr = { ideal: Number($('#fps').value) };
+  const audio = { suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+  const tries = [
+    () => navigator.mediaDevices.getDisplayMedia({ video: { frameRate: fr, cursor: 'never' }, audio, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: 'include' })
+  ];
+  if (inPanel) tries.push(
+    () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }),
+    () => navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'desktop', maxFrameRate: fr.ideal } } }),
+    () => navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: 'screen', maxFrameRate: fr.ideal } } })
+  );
+  let last;
+  for (const t of tries) { try { return await t(); } catch (e) { last = e; console.warn('capture', e); } }
+  throw last;
+}
 async function startCapture() {
   stopCapture(false);
-  try {
-    cap = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: Number($('#fps').value) }, cursor: 'never' },
-      audio: { suppressLocalAudioPlayback: false, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: 'include'
-    });
-  } catch (e) { return; }
+  $('#capErr').hidden = true;
+  try { cap = await grabScreen(); }
+  catch (e) {
+    if (inPanel) { $('#capErr').hidden = false; $('#capErr').textContent = 'Premiere wouldn\'t let the panel capture the screen (' + (e && (e.name || e.message)) + '). Use Sidecut Desk in Chrome or Edge for now.'; }
+    setOn(false); return;
+  }
+  setOn(true);
   const vt = cap.getVideoTracks()[0];
   vt.contentHint = $('#hint').value;
   vt.addEventListener('ended', () => stopCapture(true));
@@ -297,7 +369,15 @@ async function sendStill(frame, conns) {
     for (const conn of conns) conn.open && conn.send({ type: 'still', w: c.width, h: c.height, data: buf });
   } catch (e) { console.warn('still', e); frame.close?.(); }
 }
+function setOn(on) {
+  $('#onSwitch').classList.toggle('on', on);
+  $('#onSwitch').setAttribute('aria-checked', on);
+  $('#onText').textContent = on ? 'On' : 'Off';
+  if (inPanel) localStorage.setItem('sc.panelOn', on ? '1' : '');
+}
+$('#onSwitch').onclick = () => cap ? stopCapture(true) : startCapture();
 function stopCapture(updateUI = true) {
+  if (updateUI) setOn(false);
   if (cap) cap.getTracks().forEach(t => t.stop());
   cap = null; outStream = null;
   generator?.stop?.(); generator = null;
@@ -388,6 +468,7 @@ $('#aspect').onchange = () => { cropN = constrain({ ...cropN, x2: cropN.x + crop
 
 layoutCrop();
 startPeer();
+if (inPanel && localStorage.getItem('sc.panelOn')) setTimeout(startCapture, 600);
 </script>
 </body>
 </html>

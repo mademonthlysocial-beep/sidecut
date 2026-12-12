@@ -25,7 +25,7 @@ const RO_DEF = { tc: [0.5, 0.16], fps: [0.18, 0.16], size: [0.82, 0.16], label: 
 
 /* ---------- state ---------- */
 let source = null;        // 'live' | 'file'
-let peer = null, conn = null, call = null, code = '', label = '', fileName = '';
+let peer = null, conn = null, call = null, code = '', label = '', fileName = '', hostTc = '';
 let retryTimer = null, retries = 0, stillWaiter = null, wakeLock = null, fileURL = null, liveStart = 0;
 let fw = 0, fh = 0;       // current frame size in CSS px
 
@@ -58,7 +58,7 @@ function show(id) { for (const s of ['#home', '#stage']) $(s).hidden = s !== id;
 
 /* ---------- live ---------- */
 function startLive(c) {
-  code = c; source = 'live'; label = '';
+  code = c; source = 'live'; label = ''; hostTc = '';
   localStorage.setItem('sc.lastCode', c);
   history.replaceState(null, '', location.pathname + location.search + '#' + c);
   show('#stage'); enterStage();
@@ -125,6 +125,7 @@ function onData(d) {
   if (!d || typeof d !== 'object') return;
   if (d.type === 'hello') { if ('label' in d) label = d.label || ''; if (!d.live) { v.srcObject = null; setWaiting('Connected to your PC', 'Now share a window in Sidecut Desk.'); status('live', 'Connected'); } }
   if (d.type === 'label') label = d.label || '';
+  if (d.type === 'tc') { hostTc = d.tc || ''; if (d.seq && !label) label = d.seq; }
   if (d.type === 'still' && stillWaiter) { stillWaiter(new Blob([d.data], { type: 'image/jpeg' }), d.w, d.h); stillWaiter = null; }
 }
 function setWaiting(t, s) { $('#waiting').hidden = false; $('#waitTitle').textContent = t; $('#waitText').textContent = s; }
@@ -151,6 +152,7 @@ const fmt = t => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = Ma
 const pad = n => String(n).padStart(2, '0');
 function tcNow() {
   if (source === 'file') { const t = v.currentTime || 0; return [Math.floor(t / 3600), Math.floor(t / 60) % 60, Math.floor(t % 60), Math.floor((t % 1) * (fps.value || 30))].map(pad).join(':'); }
+  if (hostTc) return hostTc;   // real playhead timecode from the Premiere panel
   const t = Math.floor((Date.now() - liveStart) / 1000);
   return 'LIVE ' + [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60].map(pad).join(':');
 }
@@ -643,7 +645,7 @@ async function withGuides(g) {
 }
 $('#grabSave').onclick = async () => {
   if (!grabBlob) return;
-  const name = 'sidecut-' + (lastGrab?.tc || '').replace(/^LIVE /, 'live-').replace(/:/g, '-') + (st.grabGuides ? '-guides' : '') + '.jpg';
+  const name = 'sidecut-' + (lastGrab?.tc || '').replace(/^LIVE /, 'live-').replace(/[:;]/g, '-') + (st.grabGuides ? '-guides' : '') + '.jpg';
   const file = new File([grabBlob], name, { type: 'image/jpeg' });
   if (navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); } catch (e) { /* cancelled */ }
