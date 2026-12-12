@@ -52,6 +52,36 @@ const SC = {
   icon(name, cls = 'i') {
     return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${SC.icons[name] || ''}</svg>`;
   },
+  // Tailscale: PCs and phones on the same tailnet have 100.64.0.0/10 addresses.
+  isTsIp(ip) { const m = /^100\.(\d+)\.\d+\.\d+$/.exec(ip || ''); return !!m && +m[1] >= 64 && +m[1] <= 127; },
+  tsTarget: '',
+  // When the PC's Tailscale address is known, every host candidate the PC offers is also tried at that
+  // address. Browsers hide host addresses behind .local names, which don't resolve across Tailscale,
+  // so this is what lets WebRTC take the direct Tailscale path.
+  installTailscaleRoute() {
+    if (!window.RTCPeerConnection || RTCPeerConnection.prototype.__scTs) return;
+    const orig = RTCPeerConnection.prototype.addIceCandidate;
+    RTCPeerConnection.prototype.__scTs = true;
+    RTCPeerConnection.prototype.addIceCandidate = function (c, ...rest) {
+      const result = orig.call(this, c, ...rest);
+      try {
+        const ip = SC.tsTarget, line = c && (typeof c === 'string' ? c : c.candidate);
+        if (ip && line && / typ host/.test(line)) {
+          const parts = line.split(' ');
+          if (/^udp$/i.test(parts[2]) && parts[4] !== ip) {
+            parts[0] += 't'; parts[4] = ip;
+            const key = ip + ':' + parts[5];
+            this.__scSeen = this.__scSeen || new Set();
+            if (!this.__scSeen.has(key)) {
+              this.__scSeen.add(key);
+              orig.call(this, new RTCIceCandidate({ candidate: parts.join(' '), sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex, usernameFragment: c.usernameFragment })).catch(() => {});
+            }
+          }
+        }
+      } catch (e) { /* the normal path still works */ }
+      return result;
+    };
+  },
   esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
   timeLabel(ts) {
     const d = new Date(ts);

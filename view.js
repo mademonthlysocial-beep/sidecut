@@ -43,6 +43,17 @@ const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
 if (isIOS && !standalone) $('#installTip').hidden = false;
 const codeIn = $('#codeIn');
 codeIn.value = SC.cleanCode(location.hash.slice(1)) || localStorage.getItem('sc.lastCode') || '';
+// PC's Tailscale address: from the QR link (#CODE@100.x.y.z) or typed on the home screen
+SC.installTailscaleRoute();
+const hashTs = (location.hash.split('@')[1] || '').trim();
+if (SC.isTsIp(hashTs)) localStorage.setItem('sc.tsIp', hashTs);
+const tsIn = $('#tsIn');
+tsIn.value = localStorage.getItem('sc.tsIp') || '';
+tsIn.addEventListener('change', () => {
+  const v2 = tsIn.value.trim();
+  if (v2 && !SC.isTsIp(v2)) { $('#homeErr').textContent = 'Tailscale addresses start with 100. Check the address in Sidecut on your PC.'; return; }
+  localStorage.setItem('sc.tsIp', v2); $('#homeErr').textContent = '';
+});
 codeIn.addEventListener('input', () => { codeIn.value = SC.cleanCode(codeIn.value); $('#homeErr').textContent = ''; });
 codeIn.addEventListener('keydown', e => { if (e.key === 'Enter') $('#connectBtn').click(); });
 $('#connectBtn').onclick = () => {
@@ -60,7 +71,8 @@ function show(id) { for (const s of ['#home', '#stage']) $(s).hidden = s !== id;
 function startLive(c) {
   code = c; source = 'live'; label = ''; hostTc = '';
   localStorage.setItem('sc.lastCode', c);
-  history.replaceState(null, '', location.pathname + location.search + '#' + c);
+  SC.tsTarget = SC.isTsIp(tsIn.value.trim()) ? tsIn.value.trim() : '';
+  history.replaceState(null, '', location.pathname + location.search + '#' + c + (SC.tsTarget ? '@' + SC.tsTarget : ''));
   show('#stage'); enterStage();
   $('#transport').hidden = true; $('#liveTransport').hidden = true; stage.classList.remove('has-lt');
   v.removeAttribute('src'); v.srcObject = null; v.muted = true;
@@ -116,10 +128,28 @@ function onCall(c) {
     liveStart = Date.now();
     $('#waiting').hidden = true;
     status('live', 'Live · ' + code);
+    routeCheck(c.peerConnection);
     audio.attachStream(stream);
     applySync();
   });
   c.on('close', () => { if (call === c && source === 'live') { v.srcObject = null; setWaiting('Paused on your PC', 'Share a window in Sidecut Desk to continue.'); } });
+}
+// Show "via Tailscale" in the status pill when the connection runs over the tailnet
+async function routeCheck(pc, tries = 0) {
+  if (!pc || source !== 'live') return;
+  try {
+    const stats = await pc.getStats();
+    let pair = null;
+    stats.forEach(r => { if (r.type === 'candidate-pair' && r.state === 'succeeded' && (r.nominated || r.selected)) pair = r; });
+    if (pair) {
+      const remote = stats.get(pair.remoteCandidateId);
+      const addr = remote && (remote.address || remote.ip);
+      const via = SC.isTsIp(addr) ? ' · Tailscale' : (remote && remote.candidateType === 'relay' ? ' · relay' : '');
+      status('live', 'Live · ' + code + via);
+      return;
+    }
+  } catch (e) { }
+  if (tries < 20) setTimeout(() => routeCheck(pc, tries + 1), 500);
 }
 function onData(d) {
   if (!d || typeof d !== 'object') return;

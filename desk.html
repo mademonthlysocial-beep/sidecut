@@ -125,6 +125,7 @@
       </div>
       <div id="seqInfo" hidden></div>
       <div id="srcInfo" class="hint muted"></div>
+      <div id="tsInfo" class="hint muted"></div>
       <div id="viewers"><div class="muted hint">No phones connected yet.</div></div>
     </div>
 
@@ -132,6 +133,8 @@
       <h2>Stream settings</h2>
       <label class="opt"><span>Sequence name</span>
         <input id="label" class="field" style="width:170px" placeholder="Shown on the phone"></label>
+      <label class="opt"><span>Tailscale address</span>
+        <input id="tsIp" class="field" style="width:170px" placeholder="100.x.y.z (optional)"></label>
       <label class="opt"><span>Quality</span>
         <select id="bitrate" class="field">
           <option value="4000000">Light (4 Mbps)</option>
@@ -215,7 +218,17 @@ function startPeer() {
   });
 }
 function setNet(cls, text) { $('#netDot').className = 'dot ' + cls; $('#netText').textContent = text; }
-function viewerURL() { return new URL('view.html' + location.search + '#' + code, location.protocol === 'file:' ? PAGES : location.href).href; }
+function tsAddress() {
+  const typed = ($('#tsIp')?.value || '').trim();
+  if (SC.isTsIp(typed)) return typed;
+  // inside Premiere the panel can read this PC's network adapters
+  try {
+    const os = (window.cep_node?.require || window.require)?.('os');
+    if (os) for (const list of Object.values(os.networkInterfaces())) for (const a of list) if (a.family === 'IPv4' && SC.isTsIp(a.address)) return a.address;
+  } catch (e) { }
+  return '';
+}
+function viewerURL() { const ts = tsAddress(); return new URL('view.html' + location.search + '#' + code + (ts ? '@' + ts : ''), location.protocol === 'file:' ? PAGES : location.href).href; }
 function drawQR() {
   const qr = qrcode(0, 'M'); qr.addData(viewerURL()); qr.make();
   $('#qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
@@ -273,6 +286,10 @@ function renderNotes() {
 $('#copyNotes').onclick = () => navigator.clipboard.writeText(notes.slice().reverse().map(n => `- [${SC.timeLabel(n.ts)}] ${n.text}`).join('\n'));
 $('#newCodeBtn').onclick = () => { code = SC.newCode(); localStorage.setItem('sc.deskCode', code); startPeer(); };
 localStorage.setItem('sc.deskCode', code);
+$('#tsIp').value = localStorage.getItem('sc.tsIp') || '';
+$('#tsIp').oninput = () => { localStorage.setItem('sc.tsIp', $('#tsIp').value.trim()); drawQR(); showTs(); };
+function showTs() { const ts = tsAddress(); $('#tsInfo').textContent = ts ? `Tailscale: ${ts} (included in the QR code)` : ''; if (!$('#tsIp').value && ts) $('#tsIp').placeholder = ts; }
+setTimeout(showTs, 0);
 $('#label').value = localStorage.getItem('sc.label') || '';
 const currentLabel = () => $('#label').value || hostInfo.seq || '';
 const sendAll = msg => { for (const v of viewers.values()) v.conn.open && v.conn.send(msg); };
