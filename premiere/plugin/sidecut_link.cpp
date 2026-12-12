@@ -10,6 +10,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <wincodec.h>
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
@@ -51,20 +52,32 @@ std::vector<float> gAudioQ;      // interleaved samples waiting to be sent
 uint32_t gAudioRate = 48000;
 uint16_t gAudioCh = 2;
 
+// Number of connected panels, readable without any lock (Premiere's threads check it every frame).
+std::atomic<int> gClientCount{0};
+// Serialises the two sender threads (video, audio) so packets never interleave on a socket.
+// Only those two threads ever take it: Premiere's threads never wait on the network.
+std::mutex gSendMx;
+
 void SendPacket(uint8_t type, const void* a, uint32_t aLen, const void* b = nullptr, uint32_t bLen = 0) {
   uint8_t head[9];
   uint32_t len = aLen + bLen;
   memcpy(head, &kMagic, 4); head[4] = type; memcpy(head + 5, &len, 4);
-  std::lock_guard<std::mutex> lk(gClientsMx);
-  for (size_t i = 0; i < gClients.size();) {
-    SOCKET s = gClients[i];
+  std::lock_guard<std::mutex> send_lk(gSendMx);
+  std::vector<SOCKET> clients;
+  { std::lock_guard<std::mutex> lk(gClientsMx); clients = gClients; }
+  for (SOCKET s : clients) {
     auto sendAll = [s](const void* p, uint32_t n) {
       const char* c = static_cast<const char*>(p);
       while (n) { int r = send(s, c, (int)n, 0); if (r <= 0) return false; c += r; n -= (uint32_t)r; }
       return true;
     };
+    // A panel that stops reading for 2 s (SO_SNDTIMEO) is dropped; it reconnects by itself.
     bool ok = sendAll(head, 9) && (aLen == 0 || sendAll(a, aLen)) && (bLen == 0 || sendAll(b, bLen));
-    if (!ok) { closesocket(s); gClients.erase(gClients.begin() + i); } else ++i;
+    if (!ok) {
+      std::lock_guard<std::mutex> lk(gClientsMx);
+      auto it = std::find(gClients.begin(), gClients.end(), s);
+      if (it != gClients.end()) { gClients.erase(it); gClientCount = (int)gClients.size(); closesocket(s); }
+    }
   }
 }
 
@@ -74,8 +87,10 @@ void AcceptLoop() {
     if (c == INVALID_SOCKET) { if (!gRunning) break; Sleep(50); continue; }
     BOOL nodelay = TRUE; setsockopt(c, IPPROTO_TCP, TCP_NODELAY, (const char*)&nodelay, sizeof(nodelay));
     int sndbuf = 4 * 1024 * 1024; setsockopt(c, SOL_SOCKET, SO_SNDBUF, (const char*)&sndbuf, sizeof(sndbuf));
+    DWORD timeoutMs = 2000; setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeoutMs, sizeof(timeoutMs));
     std::lock_guard<std::mutex> lk(gClientsMx);
     gClients.push_back(c);
+    gClientCount = (int)gClients.size();
   }
 }
 
@@ -200,11 +215,12 @@ void Stop() {
   std::lock_guard<std::mutex> lk(gClientsMx);
   for (SOCKET s : gClients) closesocket(s);
   gClients.clear();
+  gClientCount = 0;
   { std::lock_guard<std::mutex> fl(gFrameMx); gFrameReady = false; }
   WSACleanup();
 }
 
-bool HasClient() { std::lock_guard<std::mutex> lk(gClientsMx); return !gClients.empty(); }
+bool HasClient() { return gClientCount > 0; }
 
 void SetLimits(int maxEdge, float q) { if (maxEdge >= 320) gMaxEdge = maxEdge; if (q > 0 && q <= 1) gQuality = q; }
 
