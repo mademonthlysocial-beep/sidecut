@@ -111,7 +111,7 @@ function onCall(c) {
   call = c;
   c.answer();
   c.on('stream', stream => {
-    v.srcObject = stream; v.muted = true;
+    v.srcObject = stream; v.muted = !audio.on;
     v.play().catch(() => {});
     liveStart = Date.now();
     $('#waiting').hidden = true;
@@ -189,12 +189,14 @@ const audio = {
     this.aL = this.ctx.createAnalyser(); this.aR = this.ctx.createAnalyser();
     this.aL.fftSize = this.aR.fftSize = 1024;
     this.gain.connect(this.delay); this.delay.connect(this.ctx.destination);
-    this.delay.connect(split); split.connect(this.aL, 0); split.connect(this.aR, 1);
+    this.meterIn = this.ctx.createGain();
+    this.delay.connect(this.meterIn); this.meterIn.connect(split); split.connect(this.aL, 0); split.connect(this.aR, 1);
     return true;
   },
   attachStream(stream) {
     if (!stream.getAudioTracks().length || !this.ensure()) return;
-    try { this.streamSrc?.disconnect(); this.streamSrc = this.ctx.createMediaStreamSource(stream); this.streamSrc.connect(this.gain); } catch (e) { console.warn('audio', e); }
+    // meters only: the sound itself plays through the video element
+    try { this.streamSrc?.disconnect(); this.streamSrc = this.ctx.createMediaStreamSource(stream); this.streamSrc.connect(this.meterIn); } catch (e) { console.warn('audio', e); }
     this.update();
   },
   attachFile() {
@@ -206,8 +208,8 @@ const audio = {
   setOn(on) { this.on = on; if (this.ensure()) this.ctx.resume?.(); this.update(); setSoundIcon(); },
   update() {
     if (!this.ctx) return;
-    // live: the video element stays muted and the sound plays through the graph; file: the element feeds the graph
-    if (source === 'live') v.muted = true;
+    // live: the video element plays the sound (reliable on iPhone); file: the element feeds the graph
+    if (source === 'live') { v.muted = !this.on; if (this.on) v.play().catch(() => {}); }
     this.gain.gain.value = this.on ? 1 : 0;
     this.delay.delayTime.value = Math.max(0, st.sync) / 1000;
   },
@@ -224,13 +226,11 @@ $('#soundBtn').onclick = e => { e.stopPropagation(); audio.setOn(!audio.on); toa
 function applySync() {
   audio.update();
   // a negative offset holds the picture back through the receiver's jitter buffer, where the phone supports it
-  const r = call?.peerConnection?.getReceivers?.().find(x => x.track?.kind === 'video');
-  if (r) {
-    const ms = Math.max(0, -st.sync);
-    if ('jitterBufferTarget' in r) r.jitterBufferTarget = ms;
-    else if ('playoutDelayHint' in r) r.playoutDelayHint = ms / 1000;
-    else if (st.sync < 0) toast('This phone can only delay the sound');
-  }
+  const recv = call?.peerConnection?.getReceivers?.() || [];
+  const hold = (r, ms) => { if (!r) return false; if ('jitterBufferTarget' in r) { r.jitterBufferTarget = ms; return true; } if ('playoutDelayHint' in r) { r.playoutDelayHint = ms / 1000; return true; } return false; };
+  const okV = hold(recv.find(x => x.track?.kind === 'video'), Math.max(0, -st.sync));
+  const okA = hold(recv.find(x => x.track?.kind === 'audio'), Math.max(0, st.sync));
+  if (call && st.sync !== 0 && !(st.sync < 0 ? okV : okA)) toast('This phone can\'t shift the stream timing');
   $('#syncVal').textContent = (st.sync > 0 ? '+' : '') + st.sync + ' ms';
 }
 document.querySelectorAll('[data-sync]').forEach(b => b.onclick = () => {
